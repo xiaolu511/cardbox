@@ -339,15 +339,25 @@ app.post('/api/notes/:id/apply', { preHandler: auth }, async (req, reply) => {
   if (!note) return reply.code(404).send({ error: '笔记不存在' });
   const body = req.body || {};
   const data = body.analysis || {};
-  let categoryId = null;
+  let existingCategoryId = null;
+  let newCategoryName = '';
   if (body.categoryId) {
     const own = db.prepare('SELECT id FROM categories WHERE id = ? AND user_id = ?').get(body.categoryId, req.user.uid);
     if (!own) return reply.code(400).send({ error: '分类不存在' });
-    categoryId = own.id;
+    existingCategoryId = own.id;
+  } else if (body.categoryName !== undefined) {
+    if (typeof body.categoryName !== 'string' || !body.categoryName.trim()) {
+      return reply.code(400).send({ error: '分类名不能为空' });
+    }
+    newCategoryName = body.categoryName.trim().slice(0, 40);
+    if (newCategoryName === '未分类') {
+      return reply.code(400).send({ error: '「未分类」是保留名称' });
+    }
   }
   // 分类只由用户指定；没指定就留空（归到「全部」）
 
   const tx = db.transaction(() => {
+    const categoryId = existingCategoryId ?? pickCategory(req.user.uid, newCategoryName);
     let cards = 0, todos = 0, important = 0;
     const insCard = db.prepare('INSERT OR IGNORE INTO cards (note_id, question, answer, tags) VALUES (?, ?, ?, ?)');
     const insTodo = db.prepare('INSERT INTO todos (user_id, note_id, title, due_at) VALUES (?, ?, ?, ?)');
