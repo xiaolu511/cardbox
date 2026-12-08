@@ -3,12 +3,13 @@ import { api } from '../api';
 import { createPortal } from 'react-dom';
 import { useModalPresence } from '../modalAnim';
 import AboutPage from './AboutPage';
-import { applyTheme, readTheme, saveTheme, getContrastColor, importCustomFont, resetTheme } from '../theme';
+import { WARM_PAPER_COLORS, applyTheme, readTheme, saveTheme, getContrastColor, importCustomFont, resetTheme } from '../theme';
 import { t, useI18n, setLang, getLang, LANGS } from '../i18n';
 import { STRICTNESS_OPTIONS, getStrictness, setStrictness } from '../judgePrefs';
 import { useSwitchClass } from '../switchAnim';
 
 const PRESETS = [
+  { name: '暖纸笔记', ...WARM_PAPER_COLORS },
   { name: '经典亮色', primary: '#2563eb', bg: '#f8fafc', sidebar: '#ffffff', card: '#ffffff' },
   { name: '葡萄紫', primary: '#9333ea', bg: '#faf5ff', sidebar: '#ffffff', card: '#ffffff' },
   { name: '复古护眼', primary: '#d97706', bg: '#fef3c7', sidebar: '#fffbeb', card: '#ffffff' },

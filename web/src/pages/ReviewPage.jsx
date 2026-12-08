@@ -494,7 +494,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
         </div>
       </div>
 
-      <div className="relative bg-card rounded-2xl shadow-lg border border-app p-8 min-h-[360px] flex flex-col transition-all duration-300">
+      <div className="review-sheet relative bg-card rounded-2xl shadow-lg border border-app p-8 min-h-[360px] flex flex-col transition-all duration-300">
         <div className="absolute top-4 left-4 flex items-center gap-1.5 text-xs text-muted">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
           {t('知识卡片')}
@@ -503,7 +503,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
         <div className="space-y-5 mt-4">
           <div className="text-center">
             <p className="text-xs font-medium text-primary-600 mb-3 tracking-[0.2em] uppercase">Question</p>
-            <p className="text-xl md:text-2xl font-semibold text-main leading-relaxed">{card.question}</p>
+            <p className="review-question text-xl md:text-2xl font-semibold text-main leading-relaxed">{card.question}</p>
           </div>
 
           {!flipped && (

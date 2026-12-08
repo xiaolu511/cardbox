@@ -200,3 +200,54 @@ body, #root {
 @media (prefers-reduced-motion: reduce) {
   .danger-glow, .danger-breath, .danger-shake { animation: none !important; }
 }
+
+[data-warm-paper] .app-titlebar {
+  background: var(--custom-sidebar);
+}
+
+[data-warm-paper] :is(.app-wordmark, .collection-title, .review-question) {
+  font-family: Georgia, "Songti SC", SimSun, serif;
+}
+
+[data-warm-paper] .collection-sidebar {
+  background: color-mix(in srgb, var(--custom-sidebar), var(--custom-card) 30%);
+  border-radius: 0.75rem;
+  box-shadow: none;
+}
+
+[data-warm-paper] .collection-panel {
+  padding: clamp(1.25rem, 2.5vw, 2.25rem);
+  border-radius: 0.75rem;
+  box-shadow: 0 2px 8px #38301d08;
+}
+
+[data-warm-paper] .collection-title {
+  font-size: 1.6rem;
+  letter-spacing: 0.025em;
+}
+
+.app-focus {
+  --custom-app: #171f2d;
+  --custom-sidebar: #202a3a;
+  --custom-card: #222e41;
+  --custom-text: #edf1fb;
+  --custom-text-muted: #b5c2d7;
+  --custom-border: #44536a;
+  --custom-hover: #2b3950;
+  --custom-primary: #365b7c;
+  --custom-primary-text: #a5dbff;
+  --custom-primary-bg: #2d4157;
+}
+
+.app-focus .app-titlebar {
+  background: var(--custom-sidebar);
+}
+
+.app-focus :is(.app-wordmark, .review-sheet .text-primary-600) {
+  color: var(--custom-primary-text);
+}
+
+.review-sheet {
+  max-width: 54rem;
+  margin-inline: auto;
+}

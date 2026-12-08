@@ -3,6 +3,13 @@
 // （漏了 text-muted / hover / primary-bg / primary-text），于是运行时切预设只改一半，
 // 必须刷新才恢复正常。现在两边都调这里的 applyTheme，变量清单只维护一份。
 
+export const WARM_PAPER_COLORS = {
+  primary: '#355748',
+  bg: '#efece2',
+  sidebar: '#f4f0e5',
+  card: '#fbfaf4',
+};
+
 export const THEME_DEFAULTS = {
   primary: '#2563eb',
   bg: '#f8fafc',
@@ -86,6 +93,8 @@ export function applyTheme(theme) {
   const style = document.documentElement.style;
   const isDark = getContrastColor(bg) === '#f8fafc';
 
+  const isWarmPaper = Object.entries(WARM_PAPER_COLORS).every(([key, color]) => theme[key] === color);
+  document.documentElement.toggleAttribute('data-warm-paper', isWarmPaper);
   style.setProperty('--custom-primary', primary);
   // 第一层是底色；壁纸单独铺在它上面（body::before），所以底色保持实心
   style.setProperty('--custom-bg', bg);
@@ -94,10 +103,10 @@ export function applyTheme(theme) {
   style.setProperty('--custom-app', withAlpha(bg, bgOpacity));
   style.setProperty('--custom-sidebar', sidebar);
   style.setProperty('--custom-card', withAlpha(card, panelOpacity));
-  style.setProperty('--custom-text', isDark ? '#f8fafc' : '#1e293b');
-  style.setProperty('--custom-text-muted', isDark ? '#94a3b8' : '#64748b');
-  style.setProperty('--custom-border', isDark ? '#334155' : '#e2e8f0');
-  style.setProperty('--custom-hover', isDark ? '#334155' : '#f1f5f9');
+  style.setProperty('--custom-text', isWarmPaper ? '#292e28' : isDark ? '#f8fafc' : '#1e293b');
+  style.setProperty('--custom-text-muted', isWarmPaper ? '#60665e' : isDark ? '#94a3b8' : '#64748b');
+  style.setProperty('--custom-border', isWarmPaper ? '#ddd8ca' : isDark ? '#334155' : '#e2e8f0');
+  style.setProperty('--custom-hover', isWarmPaper ? '#e9e5d8' : isDark ? '#334155' : '#f1f5f9');
   style.setProperty(
     '--custom-primary-bg',
     isDark
