@@ -426,6 +426,7 @@ app.get('/api/categories', { preHandler: auth }, async (req) => {
 app.post('/api/categories', { preHandler: auth }, async (req, reply) => {
   const name = String(req.body && req.body.name || '').trim().slice(0, 40);
   if (!name) return reply.code(400).send({ error: '分类名不能为空' });
+  if (name === '未分类') return reply.code(400).send({ error: '「未分类」是保留名称' });
   const exists = db.prepare('SELECT id FROM categories WHERE user_id = ? AND name = ?').get(req.user.uid, name);
   if (exists) return reply.code(409).send({ error: '已经有这个分类了' });
   const info = db.prepare('INSERT INTO categories (user_id, name) VALUES (?, ?)').run(req.user.uid, name);
@@ -737,15 +738,5 @@ app.get('/api/version', async (req, reply) => {
     return reply.code(502).send({ error: '无法连接 GitHub 获取版本信息' });
   }
 });
-
-// 历史遗留：把「未分类」里的笔记放回「全部」，再删掉这个分类（用户要求彻底不要它）
-try {
-  const legacy = db.prepare('SELECT id FROM categories WHERE name = ?').all('未分类');
-  for (const c of legacy) {
-    db.prepare('UPDATE notes SET category_id = NULL WHERE category_id = ?').run(c.id);
-    db.prepare('DELETE FROM categories WHERE id = ?').run(c.id);
-  }
-  if (legacy.length) console.log('[migrate] removed legacy 未分类:', legacy.length);
-} catch (e) { console.error('[migrate] 未分类 cleanup failed:', e.message); }
 
 await app.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });

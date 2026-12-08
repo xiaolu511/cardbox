@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalPresence, useHeld } from '../modalAnim';
 import { api } from '../api';
@@ -31,6 +31,8 @@ function parseTags(raw) {
   }
 }
 
+const emptyOverview = { cards: [], todos: [], important: [], notes: [] };
+
 export default function CardsPage({ active = true }) {
   useI18n();
   const [cats, setCats] = useState([]);
@@ -56,7 +58,16 @@ export default function CardsPage({ active = true }) {
   const busyRef = useRef(false);
 
   // 分类详情（知识点 / 待办 / 重要事项）
-  const [overview, setOverview] = useState({ cards: [], todos: [], important: [] });
+  const [overviews, setOverviews] = useState({});
+  const overview = overviews[activeCat.id] || emptyOverview;
+  const overviewRequests = useRef(new Map());
+
+  const updateOverview = useCallback((catId, update) => {
+    setOverviews((previous) => ({
+      ...previous,
+      [catId]: update(previous[catId] || emptyOverview),
+    }));
+  }, []);
   const [view, setView] = useState('cards');
   // 答题时（专注模式）收起二级栏，和顶栏保持一致
   const [focus, setFocus] = useState(getFocusMode());
@@ -93,18 +104,25 @@ export default function CardsPage({ active = true }) {
     } catch (e) { setCatErr(e.message); }
   }
 
-  async function loadOverview(catId) {
+  const loadOverview = useCallback(async (catId) => {
+    const request = Symbol();
+    overviewRequests.current.set(catId, request);
     try {
       const r = await api('/api/categories/' + catId + '/overview');
-      setOverview({ cards: r.cards || [], todos: r.todos || [], important: r.important || [], notes: r.notes || [] });
-    } catch (e) { setErr(e.message); }
-  }
+      if (overviewRequests.current.get(catId) !== request) return;
+      updateOverview(catId, () => ({ cards: r.cards || [], todos: r.todos || [], important: r.important || [], notes: r.notes || [] }));
+    } catch (e) {
+      if (overviewRequests.current.get(catId) === request) {
+        updateOverview(catId, (previous) => ({ ...previous, error: e.message }));
+      }
+    }
+  }, [updateOverview]);
 
   useEffect(() => {
     if (!active) return;
     loadCats();
     loadOverview(activeCat.id);
-  }, [active, activeCat]);
+  }, [active, activeCat, loadOverview]);
 
   useEffect(() => {
     // 切到别的页面时把弹窗收掉，否则遮罩会盖在设置/笔记页上
@@ -201,7 +219,7 @@ export default function CardsPage({ active = true }) {
 
   async function toggleTodo(item) {
     const next = item.status === 'done' ? 'open' : 'done';
-    setOverview((o) => ({ ...o, todos: o.todos.map((x) => (x.id === item.id ? { ...x, status: next } : x)) }));
+    updateOverview(activeCat.id, (o) => ({ ...o, todos: o.todos.map((x) => (x.id === item.id ? { ...x, status: next } : x)) }));
     try { await api('/api/todos/' + item.id, { method: 'PATCH', body: { status: next } }); }
     catch { loadOverview(activeCat.id); }
   }
@@ -287,11 +305,11 @@ export default function CardsPage({ active = true }) {
   function onSaved(updated) {
     setEditing(null);
     setCards((list) => list.map((c) => (c.id === updated.id ? updated : c)));
-    setOverview((o) => ({ ...o, cards: o.cards.map((c) => (c.id === updated.id ? updated : c)) }));
+    updateOverview(activeCat.id, (o) => ({ ...o, cards: o.cards.map((c) => (c.id === updated.id ? updated : c)) }));
   }
   function onUpdated(updated) {
     setCards((list) => list.map((c) => (c.id === updated.id ? updated : c)));
-    setOverview((o) => ({ ...o, cards: o.cards.map((c) => (c.id === updated.id ? updated : c)) }));
+    updateOverview(activeCat.id, (o) => ({ ...o, cards: o.cards.map((c) => (c.id === updated.id ? updated : c)) }));
   }
 
   // 页内两个视图：卡片 / 复习
@@ -440,7 +458,7 @@ export default function CardsPage({ active = true }) {
           </form>
         )}
 
-        {err && <p className="text-red-500 text-sm">{err}</p>}
+        {(err || overview.error) && <p className="text-red-500 text-sm">{err || overview.error}</p>}
 
         <div className="space-y-3">
           {groups.map((g) => {
@@ -784,7 +802,7 @@ function EditCardModal({ card, onClose, onSaved, onUpdated, closing }) {
               className="mt-1 w-full border border-app bg-transparent text-main p-2.5 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </label>
-          {err && <p className="text-red-500 text-sm">{err}</p>}
+          {(err || overview.error) && <p className="text-red-500 text-sm">{err || overview.error}</p>}
         </div>
 
         <div className="flex items-center gap-2 p-4 border-t border-app">

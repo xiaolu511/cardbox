@@ -137,20 +137,6 @@ const addNoteCategoryColumn = () => {
 
 addNoteCategoryColumn();
 
-// 历史数据兜底：没有分类的笔记统一挂到「未分类」，否则卡片页里会"消失"
-const backfillUncategorized = () => {
-  const users = db.prepare('SELECT DISTINCT user_id FROM notes WHERE category_id IS NULL').all();
-  for (const row of users) {
-    let cat = db.prepare('SELECT id FROM categories WHERE user_id = ? AND name = ?').get(row.user_id, '未分类');
-    if (!cat) {
-      const info = db.prepare('INSERT INTO categories (user_id, name) VALUES (?, ?)').run(row.user_id, '未分类');
-      cat = { id: Number(info.lastInsertRowid) };
-    }
-    db.prepare('UPDATE notes SET category_id = ? WHERE user_id = ? AND category_id IS NULL').run(cat.id, row.user_id);
-  }
-};
-backfillUncategorized();
-
 // 历史重复清理：同一条笔记下同名的待办/重要事项只留最早一条
 const dedupeNoteItems = () => {
   db.exec("DELETE FROM todos WHERE id NOT IN (SELECT MIN(id) FROM todos GROUP BY note_id, title)");
@@ -201,3 +187,9 @@ try {
 } catch (e) {
   console.log('❌ FTS5 虚表创建或重建失败:', e.message);
 }
+// 清理旧版系统分类，外键将笔记保留在「全部」。
+db.transaction(() => {
+  if (db.pragma('user_version', { simple: true }) >= 2) return;
+  db.prepare('DELETE FROM categories WHERE name = ?').run('未分类');
+  db.pragma('user_version = 2');
+})();

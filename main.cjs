@@ -163,43 +163,101 @@ ipcMain.on('window-maximize', (event) => {
 ipcMain.on('window-close', (event) => {
   BrowserWindow.fromWebContents(event.sender).close();
 });
-// ===== 恢复出厂：删库 + 删机器级配置 + 清渲染层存储 + 重启 =====
-ipcMain.handle('app:factory-reset', async () => {
+const dbFiles = ['cardbox.db', 'cardbox.db-wal', 'cardbox.db-shm'];
+let storageBusy = false;
+
+async function stopServer() {
+  const child = serverProcess;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve, reject) => {
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      child.removeListener('exit', onExit);
+      reject(new Error('等待后端退出超时'));
+    }, 5000);
+    child.once('exit', onExit);
+    if (!child.kill()) {
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      reject(new Error('无法停止后端'));
+    }
+  });
+}
+
+async function changeStorage(operation) {
+  if (storageBusy) return { ok: false, error: '正在执行存储操作' };
+  storageBusy = true;
+  let stopped = false;
+  let restarting = false;
   try {
-    // 1) 先停后端，释放数据库文件句柄（Windows 下占用会删不掉）
-    await new Promise((resolve) => {
-      if (!serverProcess) return resolve();
-      const timer = setTimeout(resolve, 2500);
-      serverProcess.once('exit', () => { clearTimeout(timer); resolve(); });
-      try { serverProcess.kill(); } catch { clearTimeout(timer); resolve(); }
+    const result = await operation(async () => {
+      await stopServer();
+      stopped = true;
     });
-
-    // 2) 删当前数据目录里的库文件
-    const dir = readDataDir();
-    const failed = [];
-    for (const f of ['cardbox.db', 'cardbox.db-wal', 'cardbox.db-shm']) {
-      const p = path.join(dir, f);
-      try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch { if (fs.existsSync(p)) failed.push(p); }
+    if (stopped) {
+      restarting = true;
+      setTimeout(() => { app.relaunch(); app.exit(0); }, 400);
     }
-
-    // 3) 删机器级配置：自定义数据目录、JWT 密钥
-    const userData = app.getPath('userData');
-    for (const f of ['data-dir.json', 'jwt-secret']) {
-      try { fs.unlinkSync(path.join(userData, f)); } catch {}
-    }
-
-    // 4) 清掉 localStorage（登录态/主题/字体/语言/判分偏好）
-    try { await session.defaultSession.clearStorageData(); } catch {}
-
-    if (failed.length) return { ok: false, error: '文件被占用，删不掉：' + failed.join('、') };
-
-    // 5) 重启，等于重新装了一遍
-    setTimeout(() => { app.relaunch(); app.exit(0); }, 400);
-    return { ok: true };
+    return { ok: true, ...result };
   } catch (e) {
-    return { ok: false, error: String(e.message || e) };
+    if (stopped) {
+      try {
+        startServer();
+        await waitForServer('http://localhost:3000/health');
+      } catch (restartError) {
+        return { ok: false, error: e.message + '。后端重启失败：' + restartError.message };
+      }
+    }
+    return { ok: false, error: e.message };
+  } finally {
+    if (!restarting) storageBusy = false;
   }
-});
+}
+
+ipcMain.handle('app:factory-reset', () => changeStorage(async (stop) => {
+  await stop();
+  const userData = app.getPath('userData');
+  const dirs = new Set([fs.realpathSync(readDataDir()), fs.realpathSync(userData)]);
+  const files = [
+    ...Array.from(dirs).flatMap((dir) => dbFiles.map((name) => path.join(dir, name))),
+    dataDirConfigPath(),
+    path.join(userData, 'jwt-secret'),
+  ];
+  const suffix = '.reset-' + crypto.randomUUID();
+  const staged = [];
+  try {
+    for (const file of files) {
+      const backup = file + suffix;
+      try {
+        fs.renameSync(file, backup);
+        staged.push([file, backup]);
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+      }
+    }
+    await session.defaultSession.clearStorageData();
+  } catch (e) {
+    const rollbackErrors = [];
+    for (const [file, backup] of staged.reverse()) {
+      try { fs.renameSync(backup, file); }
+      catch (failure) { rollbackErrors.push(failure.message); }
+    }
+    if (rollbackErrors.length) {
+      throw new Error(e.message + '。恢复失败：' + rollbackErrors.join('；'));
+    }
+    throw e;
+  }
+
+  const remaining = [];
+  for (const [, backup] of staged) {
+    try { fs.unlinkSync(backup); }
+    catch { remaining.push(backup); }
+  }
+  if (remaining.length) throw new Error('重置已生效，但以下文件无法删除：' + remaining.join('、'));
+}));
 
 // ===== 数据目录：选择 / 迁移 / 重启 =====
 ipcMain.handle('data-dir:get', () => ({
@@ -216,19 +274,41 @@ ipcMain.handle('data-dir:choose', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
-ipcMain.handle('data-dir:set', async (_e, dir) => {
-  if (!dir || typeof dir !== 'string') return { ok: false, error: 'bad dir' };
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    const from = readDataDir();
-    for (const f of ['cardbox.db', 'cardbox.db-wal', 'cardbox.db-shm']) {
-      const src = path.join(from, f);
-      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, f));
-    }
-    fs.writeFileSync(dataDirConfigPath(), JSON.stringify({ dbDir: dir }, null, 2), 'utf8');
-    setTimeout(() => { app.relaunch(); app.exit(0); }, 600);
-    return { ok: true, dir };
-  } catch (e) {
-    return { ok: false, error: String(e.message || e) };
+ipcMain.handle('data-dir:set', (_event, dir) => changeStorage(async (stop) => {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) {
+    throw new Error('请选择有效的数据目录');
   }
-});
+  fs.mkdirSync(dir, { recursive: true });
+  const from = fs.realpathSync(readDataDir());
+  const target = fs.realpathSync(dir);
+  if (path.relative(from, target) === '') return { dir: target };
+  if (dbFiles.some((file) => fs.existsSync(path.join(target, file)))) {
+    throw new Error('目标目录已有 Cardbox 数据，请选择空目录');
+  }
+
+  await stop();
+  const copied = [];
+  const config = dataDirConfigPath();
+  const pendingConfig = config + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    // 后端已停止。保留可能尚未 checkpoint 的 WAL，SQLite 会重建 SHM。
+    for (const file of ['cardbox.db', 'cardbox.db-wal']) {
+      const source = path.join(from, file);
+      if (file !== 'cardbox.db' && !fs.existsSync(source)) continue;
+      const dest = path.join(target, file);
+      fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
+      copied.push(dest);
+    }
+    fs.writeFileSync(pendingConfig, JSON.stringify({ dbDir: target }, null, 2), { flag: 'wx' });
+    fs.renameSync(pendingConfig, config);
+  } catch (e) {
+    for (const file of [...copied.reverse(), pendingConfig]) {
+      try { fs.unlinkSync(file); }
+      catch (failure) {
+        if (failure.code !== 'ENOENT') console.error(failure);
+      }
+    }
+    throw e;
+  }
+  return { dir: target };
+}));
