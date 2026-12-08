@@ -62,39 +62,38 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
   // 🌟 加载主页数据
   // hide sidebar while answering, so the user cannot switch tabs mid-review
   useEffect(() => {
+    if (!active) return;
     setFocusMode(view === 'session');
     return () => setFocusMode(false);
-  }, [view]);
+  }, [active, view]);
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setErr('');
-    try {
-      if (scoped) {
-        const ov = await api('/api/categories/' + categoryId + '/overview');
-        setNotes(ov.cards.map((c) => ({ id: c.id, question: c.question })));
-      } else {
-        const notesRes = await api('/api/notes?limit=100');
-        setNotes(notesRes.data);
-      }
+  const [refreshing, setRefreshing] = useState(false);
 
-      const statsRes = await api('/api/stats' + (scoped ? '?category_id=' + categoryId : ''));
-      setServerStats(statsRes);
-
-      setChartData(buildChart(statsRes.last7d));
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [categoryId, scoped]);
-
-  // 🌟 核心修复：监听 active 变化，切到当前页面时刷新数据
   useEffect(() => {
-    if (active && view === 'home') {
-      loadDashboard();
-    }
-  }, [active, view, loadDashboard]);
+    if (!active || view !== 'home') return;
+    let current = true;
+    setRefreshing(true);
+    setErr('');
+
+    const notesRequest = scoped
+      ? api('/api/categories/' + categoryId + '/overview').then(({ cards }) =>
+        cards.map(({ id, question }) => ({ id, question })))
+      : api('/api/notes?limit=100').then(({ data }) => data);
+    const statsRequest = api('/api/stats' + (scoped ? '?category_id=' + categoryId : ''));
+
+    Promise.all([notesRequest, statsRequest]).then(([items, stats]) => {
+      if (!current) return;
+      setNotes(items);
+      setServerStats(stats);
+      setChartData(buildChart(stats.last7d));
+    }).catch((error) => {
+      if (current) setErr(error.message);
+    }).finally(() => {
+      if (current) setRefreshing(false);
+    });
+
+    return () => { current = false; };
+  }, [active, view, categoryId, scoped]);
 
   const startSession = async () => {
     setLoading(true);
@@ -226,7 +225,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
 
   useEffect(() => {
     const handler = (e) => {
-      if (view !== 'session' || detailGrade) return;
+      if (!active || view !== 'session' || detailGrade) return;
       if (!card) return;
       if (!flipped) {
         if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); setFlipped(true); }
@@ -237,7 +236,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [flipped, card, grade, view, detailGrade]);
+  }, [active, flipped, card, grade, view, detailGrade]);
 
 
   // ================= 视图 1：主页看板 =================
@@ -249,7 +248,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
 
     return (
       <>
-      <div className="max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto animate-page">
+      <div className="max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto">
         <h2 className="text-2xl font-bold text-main mb-6">{t('复习中心')}</h2>
         
         {/* 数据面板 */}
@@ -371,7 +370,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
                 disabled={loading || serverStats.due === 0}
                 className="w-full py-3 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? t('加载中...') : serverStats.due === 0 ? t('暂无待复习卡片') : t('开始复习')}
+                {(loading || (refreshing && serverStats === emptyStats)) ? t('加载中...') : serverStats.due === 0 ? t('暂无待复习卡片') : t('开始复习')}
               </button>
             </div>
             {err && <p className="text-red-500 text-xs mt-3">{err}</p>}
@@ -380,7 +379,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
       </div>
 
       {/* 统计卡详情抽屉：挂到 body 上，否则外层 animate-page 的 transform 会把 fixed 的参照系变成那层容器 */}
-      {detailModal.mounted && createPortal(
+      {active && detailModal.mounted && createPortal(
         <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6 modal-overlay ${detailModal.closing ? 'closing' : ''}`} onClick={() => setDetail(null)}>
           <div className={`w-full max-w-lg max-h-[70vh] bg-card border border-app rounded-2xl shadow-2xl flex flex-col overflow-hidden modal-panel ${detailModal.closing ? 'closing' : ''}`} onClick={e => e.stopPropagation()}>
             <div className="flex items-start justify-between p-5 border-b border-app">
@@ -426,7 +425,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
   if (view === 'summary') {
     const currentDetails = detailGrade ? session.details.filter(d => d.grade === detailGrade) : [];
     return (
-      <div className="max-w-3xl lg:max-w-4xl xl:max-w-5xl mx-auto h-[calc(100vh-120px)] flex flex-col items-center justify-center animate-page relative">
+      <div className="max-w-3xl lg:max-w-4xl xl:max-w-5xl mx-auto h-[calc(100vh-120px)] flex flex-col items-center justify-center relative">
         {/* ... (保持原样) ... */}
         <div className="w-24 h-24 rounded-full bg-green-500/10 flex items-center justify-center mb-6 shadow-inner">
           <svg className="w-12 h-12 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
@@ -446,7 +445,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
           })}
         </div>
 
-        <button onClick={() => { setView('home'); loadDashboard(); }} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors shadow-sm">
+        <button onClick={() => { setView('home'); }} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors shadow-sm">
           {t('返回复习主页')}
         </button>
 
@@ -475,7 +474,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
   // ================= 视图 2：复习进行中 =================
   const progress = (idx / queue.length) * 100;
   return (
-    <div className="max-w-3xl lg:max-w-4xl xl:max-w-5xl mx-auto space-y-5 animate-page">
+    <div className="max-w-3xl lg:max-w-4xl xl:max-w-5xl mx-auto space-y-5">
       {/* ... (保持原样) ... */}
       <div className="flex items-center justify-between">
         <button onClick={() => setView('home')} className="text-sm text-muted hover:text-main flex items-center gap-1 transition-colors">
@@ -555,7 +554,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
         </div>
       </div>
 
-      {createPortal(
+      {active && createPortal(
         <div className="fixed bottom-6 right-6 z-40 fade-in">
           {!flipped ? (
             <button

@@ -73,7 +73,6 @@ export default function CardsPage({ active = true }) {
   const [focus, setFocus] = useState(getFocusMode());
   useEffect(() => subscribeFocusMode(setFocus), []);
 
-  const viewCls = useSwitchClass(view, ['cards', 'review'], 'x');
   const tabCls = useSwitchClass(tab, ['cards', 'todos', 'important', 'notes'], 'x');
   // 左栏分类是竖排的，切分类走上下动画
   const catOrder = useMemo(() => ['all', ...cats.map((c) => String(c.id))], [cats]);
@@ -314,7 +313,7 @@ export default function CardsPage({ active = true }) {
 
   // 页内两个视图：卡片 / 复习
   const viewSwitch = (
-    <div className="flex gap-1 p-1 rounded-xl bg-app border border-app">
+    <div className="collection-switch flex flex-wrap gap-1 p-1 rounded-xl bg-app border border-app">
       {[
         { key: 'cards', label: t('卡片') },
         { key: 'review', label: t('复习') },
@@ -322,6 +321,7 @@ export default function CardsPage({ active = true }) {
         <button
           key={o.key}
           type="button"
+          aria-pressed={view === o.key}
           onClick={() => setView(o.key)}
           className={`flex-1 px-3 py-1.5 rounded-lg text-sm transition-colors ${view === o.key ? 'bg-card text-main font-medium shadow-sm' : 'text-muted hover:text-main'}`}
         >{o.label}</button>
@@ -332,7 +332,7 @@ export default function CardsPage({ active = true }) {
   // 三层结构：背景 / 左栏面板 / 主体面板
   const panel = 'collection-panel bg-card border border-app rounded-2xl shadow-sm p-5';
   const rail = (
-    <aside className="collection-sidebar w-52 shrink-0 space-y-1 hidden md:block sticky top-0 self-start bg-card border border-app rounded-2xl p-3 shadow-sm">
+    <aside className="collection-sidebar w-full md:w-52 shrink-0 space-y-1 md:sticky top-0 self-start bg-card border border-app rounded-2xl p-3 shadow-sm">
           <div className="pb-2">{viewSwitch}</div>
           <button
         type="button"
@@ -346,10 +346,11 @@ export default function CardsPage({ active = true }) {
             onClick={() => { setActiveCat({ id: c.id, name: c.name }); setTab('cards'); }}
             className={`w-full text-left pl-3 pr-16 py-2 rounded-lg text-sm truncate transition-colors ${activeCat.id === c.id ? 'bg-primary-600/10 text-primary-700 font-medium' : 'text-main hover:bg-app'}`}
           >{c.name}</button>
-          <span className="absolute right-1 top-1/2 -translate-y-1/2 hidden group-hover:flex items-center gap-0.5">
+          <span className="collection-actions absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
             <button
               type="button"
               title={t('管理笔记')}
+              aria-label={t('管理笔记')}
               onClick={() => openManage(c)}
               className="p-1 rounded text-muted hover:text-primary-600 hover:bg-primary-50 transition-colors"
             >
@@ -358,6 +359,7 @@ export default function CardsPage({ active = true }) {
             <button
               type="button"
               title={t('删除分类')}
+              aria-label={t('删除分类')}
               onClick={async () => {
                 if (!confirm(t('⚠️ 确定删除分类「{name}」吗？里面的内容会回到「全部」，不会被删除。', { name: c.name }))) return;
                 try {
@@ -381,29 +383,23 @@ export default function CardsPage({ active = true }) {
     </aside>
   );
 
-  if (view === 'review') {
-    return (
-      <div className={`space-y-4 ${viewCls || 'animate-detail'}`}>
-        <div className="flex gap-6 items-start">
-          {!focus && rail}
-          <div key={activeCat.id} className={`flex-1 min-w-0 ${panel} ${catCls}`}>
-            <ReviewPage active={active} categoryId={activeCat.id} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const isAll = activeCat.id === 'all';
   const todos = overview.todos;
   const important = overview.important;
 
   // ================= 分类详情 =================
   return (
-    <div className={`space-y-4 ${viewCls || 'animate-detail'}`}>
-      <div className="flex gap-6 items-start">
-        {!focus && rail}
-        <div key={activeCat.id} className={`flex-1 min-w-0 space-y-4 ${panel} ${catCls}`}>
+    <div className="collection-layout flex flex-col md:flex-row gap-4 md:gap-6 items-start">
+      {!focus && rail}
+      <div className="min-w-0 w-full flex-1">
+        <div hidden={view !== 'review'} className={panel}>
+          <div className={view === 'review' ? 'collection-view-enter' : undefined}>
+            <ReviewPage key={activeCat.id} active={active && view === 'review'} categoryId={activeCat.id} />
+          </div>
+        </div>
+        <div hidden={view !== 'cards'} className={panel}>
+          <div className={view === 'cards' ? 'collection-view-enter' : undefined}>
+            <div key={activeCat.id} className={`space-y-4 ${catCls}`}>
       <div className="flex items-center gap-3">
         <h2 className="collection-title font-bold text-main">{activeCat.id === 'all' ? t('全部') : activeCat.name}</h2>
       </div>
@@ -420,6 +416,7 @@ export default function CardsPage({ active = true }) {
           <button
             key={o.key}
             type="button"
+            aria-pressed={tab === o.key}
             onClick={() => setTab(o.key)}
             className={`text-left p-3 rounded-xl border transition-colors ${tab === o.key ? 'border-primary-500 bg-primary-600/5' : 'border-app hover:border-primary-500/40'}`}
           >
@@ -429,7 +426,7 @@ export default function CardsPage({ active = true }) {
         ))}
       </div>
 
-      <div className="flex gap-1 p-1 rounded-xl bg-app border border-app w-fit">
+      <div className="collection-switch flex flex-wrap gap-1 p-1 rounded-xl bg-app border border-app w-fit">
         {[
           { key: 'cards', label: t('知识点') },
           { key: 'todos', label: t('待办事项') },
@@ -439,6 +436,7 @@ export default function CardsPage({ active = true }) {
           <button
             key={o.key}
             type="button"
+            aria-pressed={tab === o.key}
             onClick={() => setTab(o.key)}
             className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${tab === o.key ? 'bg-card text-main font-medium shadow-sm' : 'text-muted hover:text-main'}`}
           >{o.label}</button>
@@ -629,6 +627,11 @@ export default function CardsPage({ active = true }) {
         </div>
       )}
         </div>
+            </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {newCatModal.mounted && createPortal(
           <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6 modal-overlay ${newCatModal.closing ? 'closing' : ''}`}>
@@ -741,9 +744,6 @@ export default function CardsPage({ active = true }) {
         <EditCardModal closing={editModal.closing} card={editingView} onClose={() => setEditing(null)} onSaved={onSaved} onUpdated={onUpdated} />,
         document.body
       )}
-    </div>
-          </div>
-      </div>
     </div>
   );
 }

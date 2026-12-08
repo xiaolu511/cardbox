@@ -251,3 +251,37 @@ body, #root {
   max-width: 54rem;
   margin-inline: auto;
 }
+
+/* 保持导航静止，只过渡新出现的主体内容。 */
+.collection-view-enter {
+  animation: collection-view-in 160ms ease-out backwards;
+}
+@keyframes collection-view-in {
+  from { opacity: .72; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.collection-switch button {
+  min-height: 2rem;
+  overflow-wrap: anywhere;
+}
+
+.collection-layout button:focus-visible {
+  outline: 2px solid var(--custom-primary-text);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .collection-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .collection-sidebar .group:is(:hover, :focus-within) .collection-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collection-view-enter { animation: none; }
+}
