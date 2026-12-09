@@ -51,6 +51,12 @@ export function getContrastColor(hex) {
   return yiq >= 128 ? '#1e293b' : '#f8fafc';
 }
 
+function backgroundOpacity(value) {
+  if (value == null || String(value).trim() === '') return THEME_DEFAULTS.bgOpacity;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : THEME_DEFAULTS.bgOpacity;
+}
+
 export function readTheme() {
   return {
     primary: read(KEYS.primary, THEME_DEFAULTS.primary),
@@ -60,7 +66,7 @@ export function readTheme() {
     fontSize: read(KEYS.fontSize, THEME_DEFAULTS.fontSize),
     fontFamily: read(KEYS.fontFamily, THEME_DEFAULTS.fontFamily),
     panelOpacity: Number(read(KEYS.panelOpacity, THEME_DEFAULTS.panelOpacity)) || 100,
-    bgOpacity: Number(read(KEYS.bgOpacity, THEME_DEFAULTS.bgOpacity)) || 60,
+    bgOpacity: backgroundOpacity(read(KEYS.bgOpacity, THEME_DEFAULTS.bgOpacity)),
     backgroundImage: read(KEYS.backgroundImage, ''),
   };
 }
@@ -89,7 +95,7 @@ export function fontFamilyToCss(fontFamily) {
 export function applyTheme(theme) {
   const { primary, bg, sidebar, card, fontSize, fontFamily } = theme;
   const panelOpacity = Math.min(100, Math.max(20, Number(theme.panelOpacity) || 100));
-  const bgOpacity = Math.min(100, Math.max(0, Number(theme.bgOpacity) ?? 60));
+  const bgOpacity = backgroundOpacity(theme.bgOpacity);
   const style = document.documentElement.style;
   const isDark = getContrastColor(bg) === '#f8fafc';
 

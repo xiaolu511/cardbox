@@ -41,7 +41,7 @@ export default function CardsPage({ active = true, sourceNote, onClearSource }) 
   const [activeCat, setActiveCat] = useState({ id: 'all', name: '' });
   const [tab, setTab] = useState('cards');
 
-  // 全部视图（保留搜索、批量、分页）
+  // 全部视图（保留搜索、分页）
   const [q, setQ] = useState('');
   const [cards, setCards] = useState([]);
   const [err, setErr] = useState('');
@@ -50,11 +50,6 @@ export default function CardsPage({ active = true, sourceNote, onClearSource }) 
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set(sourceNote ? [sourceNote.id] : []));
   const [editing, setEditing] = useState(null);
-  const [batchMode, setBatchMode] = useState(false);
-  const [sel, setSel] = useState(() => new Set());
-  const [batchBusy, setBatchBusy] = useState(false);
-  const [selTodos, setSelTodos] = useState(() => new Set());
-  const [selImportant, setSelImportant] = useState(() => new Set());
   const busyRef = useRef(false);
 
   // 分类详情（知识点 / 待办 / 重要事项）
@@ -207,7 +202,6 @@ export default function CardsPage({ active = true, sourceNote, onClearSource }) 
       setCards(reset ? list : [...cards, ...list]);
       setHasMore(Boolean(r.hasMore));
       setPage(p);
-      if (reset) { setSel(new Set()); setBatchMode(false); }
     } catch (e) { setErr(e.message); } finally { setLoading(false); busyRef.current = false; }
   }
 
@@ -243,64 +237,6 @@ export default function CardsPage({ active = true, sourceNote, onClearSource }) 
     }
     return [...map.values()];
   }, [cards, overview.cards, activeCat]);
-
-  const allCardIds = groups.flatMap((g) => g.cards.map((c) => c.id));
-  const allSelected = allCardIds.length > 0 && sel.size === allCardIds.length;
-
-  function toggleAll() {
-    setSel(allSelected ? new Set() : new Set(allCardIds));
-  }
-
-  function toggleGroup(g) {
-    setSel((prev) => {
-      const next = new Set(prev);
-      const ids = g.cards.map((c) => c.id);
-      const all = ids.every((id) => next.has(id));
-      ids.forEach((id) => (all ? next.delete(id) : next.add(id)));
-      return next;
-    });
-  }
-
-  function toggleSet(setter, id) {
-    setter((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  }
-
-  async function batchDeleteMisc() {
-    const n = selTodos.size + selImportant.size;
-    if (!n) return;
-    if (!window.confirm(t('确定要删除选中的 {n} 项吗？', { n }))) return;
-    setBatchBusy(true);
-    try {
-      for (const id of selTodos) await api('/api/todos/' + id, { method: 'DELETE' });
-      for (const id of selImportant) await api('/api/important/' + id, { method: 'DELETE' });
-      setSelTodos(new Set());
-      setSelImportant(new Set());
-      setBatchMode(false);
-      if (activeCat && activeCat.id !== 'all') await loadOverview(activeCat.id);
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setBatchBusy(false);
-    }
-  }
-
-  async function batchDelete() {
-    if (sel.size === 0) return;
-    if (!confirm(t('确定要删除选中的 {n} 张卡片吗？', { n: sel.size }))) return;
-    setBatchBusy(true);
-    setErr('');
-    try {
-      for (const id of sel) await api(`/api/cards/${id}`, { method: 'DELETE' });
-      setSel(new Set());
-      setBatchMode(false);
-      if (activeCat && activeCat.id !== 'all') await loadOverview(activeCat.id);
-      else await load(q, true);
-    } catch (e) { setErr(e.message); } finally { setBatchBusy(false); }
-  }
 
   function onSaved(updated) {
     setEditing(null);

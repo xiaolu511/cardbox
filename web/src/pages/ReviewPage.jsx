@@ -203,7 +203,6 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
     too_simple: 'bg-amber-500/10 border-amber-500/30 text-amber-600',
   }[v] || 'bg-app border-app text-muted');
 
-  const tooSimple = judge?.verdict === 'too_simple';
 
   const grade = useCallback(async (g) => {
     if (!card) return;

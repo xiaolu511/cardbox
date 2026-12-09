@@ -20,9 +20,7 @@ export default function App() {
   const [sourceNote, setSourceNote] = useState(null);
   const pageDir = useSwitchClass(tab, ['notes', 'cards', 'settings'], 'x').replace('switch-', 'dir-');
   const [updateReady, setUpdateReady] = useState(null); // { latestVersion } | null
-  const [dragging, setDragging] = useState(false);
   const [dropErr, setDropErr] = useState('');
-  const [dropBusy, setDropBusy] = useState(false);
   const [focusMode, setFocusMode] = useState(getFocusMode());
 
   useEffect(() => {
@@ -46,6 +44,7 @@ export default function App() {
     setUnauthorizedHandler(() => {
       setToken(null);
       setSourceNote(null);
+      setDropErr('');
       _setToken(null);
     });
   }, []);
@@ -55,57 +54,49 @@ export default function App() {
 
   useEffect(() => {
     if (!token) return;
-    let depth = 0;
+    let errorTimer;
+    let active = true;
+    const showError = (message) => {
+      if (!active) return;
+      clearTimeout(errorTimer);
+      setDropErr(message);
+      errorTimer = setTimeout(() => setDropErr(''), 5000);
+    };
     const isFile = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 
-    const onEnter = (e) => {
-      if (!isFile(e)) return;
-      depth += 1;
-      setDragging(true);
-    };
     const onOver = (e) => {
       if (!isFile(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     };
-    const onLeave = () => {
-      depth = Math.max(depth - 1, 0);
-      if (depth === 0) setDragging(false);
-    };
     const onDrop = async (e) => {
       if (!isFile(e)) return;
       e.preventDefault();
-      depth = 0;
-      setDragging(false);
       const file = e.dataTransfer.files?.[0];
       if (!file) return;
 
       const ok = /\.(txt|md|markdown|docx|pdf)$/i.test(file.name);
-      if (!ok) { setDropErr(t('只支持 txt / md / docx / pdf')); setTimeout(() => setDropErr(''), 4000); return; }
-      if (file.size > 10 * 1024 * 1024) { setDropErr(t('文件不能超过 10MB')); setTimeout(() => setDropErr(''), 4000); return; }
+      if (!ok) { showError(t('只支持 txt / md / docx / pdf')); return; }
+      if (file.size > 10 * 1024 * 1024) { showError(t('文件不能超过 10MB')); return; }
 
-      setDropBusy(true);
+      clearTimeout(errorTimer);
+      setDropErr('');
       try {
         const r = await upload('/api/extract', file);
         const data = r?.data ?? r;
         setTab('notes');
         emitDropFile({ name: data.filename || file.name, text: data.text || '' });
       } catch (err) {
-        setDropErr(err.message);
-        setTimeout(() => setDropErr(''), 5000);
-      } finally {
-        setDropBusy(false);
+        showError(err.message);
       }
     };
 
-    window.addEventListener('dragenter', onEnter);
     window.addEventListener('dragover', onOver);
-    window.addEventListener('dragleave', onLeave);
     window.addEventListener('drop', onDrop);
     return () => {
-      window.removeEventListener('dragenter', onEnter);
+      active = false;
+      clearTimeout(errorTimer);
       window.removeEventListener('dragover', onOver);
-      window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
     };
   }, [token]);
@@ -148,13 +139,18 @@ export default function App() {
         )}
         <div className="flex items-center gap-1 no-drag ml-auto">
           {token && (
-            <button onClick={() => { setToken(null); setSourceNote(null); _setToken(null); }} className="mr-1 px-3 py-1.5 text-xs rounded-lg text-muted hover-item hover:text-main transition-colors">{t('退出登录')}</button>
+            <button onClick={() => { setToken(null); setSourceNote(null); setDropErr(''); _setToken(null); }} className="mr-1 px-3 py-1.5 text-xs rounded-lg text-muted hover-item hover:text-main transition-colors">{t('退出登录')}</button>
           )}
           <button onClick={() => window.electronAPI?.minimize()} className="p-2 hover-item rounded-md text-muted hover:text-main transition-colors"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="5.5" width="8" height="1" fill="currentColor" /></svg></button>
           <button onClick={() => window.electronAPI?.maximize()} className="p-2 hover-item rounded-md text-muted hover:text-main transition-colors"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg></button>
           <button onClick={() => window.electronAPI?.close()} className="p-2 hover:bg-red-500 hover:text-white rounded-md text-muted transition-colors"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg></button>
         </div>
       </header>
+      {token && dropErr && (
+        <div role="alert" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-app bg-card px-4 py-2 text-sm text-main shadow-lg">
+          {dropErr}
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
 

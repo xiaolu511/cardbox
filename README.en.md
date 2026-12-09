@@ -4,7 +4,11 @@ English | [简体中文](README.md)
 
 Feed a rough note to the AI and get back question-and-answer flashcards, scheduled by a spaced-repetition algorithm. Grade each card as you review it; the next appearance is worked out for you.
 
-A single-user desktop app. All data stays on your machine.
+Notes, cards and review history are stored locally. AI features send the relevant text to the model service.
+
+## Project status
+
+Cardbox is being prepared for archival. The published Windows installer is available in [Release v2.3.1](https://github.com/xiaolu511/cardbox/releases/tag/v2.3.1). The local development version also includes note search, filtering for notes awaiting card generation, and multi-select review by card or source note. These changes came after v2.3.1.
 
 ## How it runs
 
@@ -40,7 +44,7 @@ note text / imported file / split request
 - **Set the rules first**: optional analysis instructions (concepts only, skip examples…), thinking depth (fast / standard / deep) and a four-step progress view (read → analyse → classify → write)
 - **File import**: `.txt / .md / .docx / .pdf` (≤10MB each), text lands straight in the editor
 - **Outline first**: optionally condense a long document into key points before generating cards
-- **Fold & batch**: long notes collapse to four lines; notes and cards support multi-select, select-all and bulk delete, and notes can be split in bulk
+- **Fold & batch**: long notes collapse to four lines; notes support multi-select, select-all, bulk deletion and bulk card generation. Cards can be deleted individually
 - **Categories**: when generating cards, select an existing category or create one. Batch generation places all selected notes and their cards in the same category. Notes without a category are available under All.
 - **Three-layer layout**: primary menu in the title bar, secondary panel on the left (Cards / Review + categories), content panel on the right — an overview strip plus Knowledge / To-dos / Important / Notes tabs. The sidebar stays in place when switching between Cards and Review. Previously loaded review data stays visible while it refreshes.
 - **To-dos & important items**: pulled out of notes during analysis; to-dos can be checked off and carry a due date with an early reminder
@@ -52,7 +56,7 @@ note text / imported file / split request
 - **Font scaling**: 12–24px, applied to the whole UI including inputs
 - **Your data, your location**: move the database to another folder, or wipe everything with "format the app" (account and local settings included)
 - **Update check**: reads the latest GitHub Release and only prompts when it is newer than your build
-- **Local first**: one SQLite file, API key never leaves the machine
+- **Local first**: one SQLite file, the API key is stored locally and used to authenticate model requests
 
 Review history is stored server-side in a `review_log` table, so clearing your browser cache leaves the records in the database. Move the database with you when switching computers.
 
@@ -68,13 +72,13 @@ Review history is stored server-side in a `review_log` table, so clearing your b
 
 ## Development
 
-Requires Node.js 20+.
+Use Node.js 24 LTS (frontend build verified with 24.21.0).
 
 ```bash
 # Install (the root dependencies are used for packaging; web and server are separate)
-npm install
-npm install --prefix web
-npm install --prefix server
+npm ci
+npm ci --prefix web
+npm ci --prefix server
 
 # Configure the backend: copy the template, then paste your DeepSeek API key
 # You can also set it in the app under Settings — that is stored in the database, not in a file
@@ -124,6 +128,8 @@ data-dir.json    Only present after you move the database, remembers the custom 
 Settings → Storage shows the current database path and lets you move it to another drive; the database is copied over and applied on restart. Choose a folder without an existing Cardbox database. "Format the app" on the same page deletes the database, the secret and local settings — the equivalent of a clean reinstall.
 
 In development mode the database goes to `server/data/`; set `DB_DIR` to move it elsewhere.
+
+To back up, quit Cardbox completely and copy its user data folder. If you changed the database location, copy that folder as well. The backup can contain your API key and signing secret. Keep it private.
 
 ## License
 

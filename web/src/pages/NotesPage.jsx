@@ -50,6 +50,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
   const refresh = () => setRevision(value => value + 1);
   const [err, setErr] = useState('');
   const [analysisErr, setAnalysisErr] = useState('');
+  const analysisRunning = useRef(false);
   const [busyId, setBusyId] = useState(null);
   // 拆卡前先问张数；null = 没在选择。ids 可能是一条，也可能是批量选中的多条。
   const [splitTarget, setSplitTarget] = useState(null);
@@ -184,6 +185,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
   }
 
   async function runAnalysis(ids) {
+    if (analysisRunning.current) return;
     if (!catChoice) {
       setAnalysisErr(t('请选择一个分类（也可以新建一个）。'));
       return;
@@ -197,6 +199,8 @@ export default function NotesPage({ active = true, onOpenCards }) {
       return;
     }
     const list = Array.isArray(ids) ? ids : [ids];
+    analysisRunning.current = true;
+    setBusyId(list.length === 1 ? list[0] : 'batch');
     setAnalysisErr('');
     setErr('');
     setProgress({ open: true, step: 0, idx: 1, total: list.length, category: '', error: '', done: false, result: null });
@@ -254,6 +258,8 @@ export default function NotesPage({ active = true, onOpenCards }) {
       setProgress((p) => ({ ...p, done: true, result: { cards, todos, importants } }));
       refresh();
     } finally {
+      analysisRunning.current = false;
+      setBusyId(null);
       setSplitTarget(null);
     }
   }
