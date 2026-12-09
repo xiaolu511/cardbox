@@ -34,6 +34,8 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
   const [notes, setNotes] = useState([]);
   const [pickedIds, setPickedIds] = useState([]);   // 复习范围多选；空数组 = 全部
   const [scopeOpen, setScopeOpen] = useState(false);
+  // 全选按钮变身取消全选：点全选或手动勾满都算
+  const allPicked = notes.length > 0 && pickedIds.length === notes.length;
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -349,12 +351,7 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
             
             <div className="space-y-4">
               <div className="space-y-2">
-<div className="flex items-center justify-between">
-  <label className="text-xs font-medium text-main">{t('选择复习范围')}</label>
-  {pickedIds.length > 0 && (
-    <button type="button" onClick={() => setPickedIds([])} className="text-xs text-primary-600 hover:underline">{t('取消全选')}</button>
-  )}
-</div>
+              <label className="text-xs font-medium text-main">{t('选择复习范围')}</label>
 <div className="relative">
   <button
     type="button"
@@ -388,7 +385,13 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
           );
         })}
         <div className="flex items-center justify-between px-2 pt-2 pb-1 border-t border-app mt-1">
-          <button type="button" className="text-xs text-primary-600 hover:underline" onClick={() => setPickedIds(notes.map((n) => String(n.id)))}>{t('全选')}</button>
+          <button
+            type="button"
+            className="text-xs text-primary-600 hover:underline"
+            onClick={() => setPickedIds(allPicked ? [] : notes.map((n) => String(n.id)))}
+          >
+            {allPicked ? t('取消全选') : t('全选')}
+          </button>
           <span className="text-[11px] text-muted">{t('已选 {n} 张').replace('{n}', pickedIds.length)}</span>
         </div>
       </div>
