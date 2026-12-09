@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+// 主 key（拆卡/重答/对话）与复习模型可以分开配。复习引擎没单独配就沿用主的。
+const REVIEW_BASE = () => process.env.REVIEW_BASE_URL || process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
+const REVIEW_MODEL_NAME = () => process.env.REVIEW_MODEL || process.env.DEEPSEEK_MODEL || 'deepseek-chat';
+const resolveKey = (k) => k || process.env.REVIEW_API_KEY || process.env.DEEPSEEK_API_KEY;
+
 const CardSchema = z.object({
   question: z.string().min(1),
   answer: z.string().min(1),
@@ -57,7 +62,7 @@ const MOCK_CARDS = {
 
 async function callDeepSeek(rawText, apiKey, lang, count) {
   // 修复：兜底逻辑，优先用传进来的 key，没有就用 .env 里的
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const finalKey = resolveKey(apiKey);
   const base = PROMPTS[lang] || PROMPTS.zhCN;
   const prompt = count > 0 ? base + (COUNT_SUFFIX[lang] || COUNT_SUFFIX.zhCN)(count) : base;
 
@@ -69,14 +74,14 @@ async function callDeepSeek(rawText, apiKey, lang, count) {
   // 修复：Fetch 超时控制（10秒），防止挂死
   const signal = AbortSignal.timeout(10000);
 
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(REVIEW_BASE().replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${finalKey}`,
     },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: REVIEW_MODEL_NAME(),
       messages: [
         { role: 'system', content: prompt },
         { role: 'user', content: rawText },
@@ -144,7 +149,7 @@ const ANSWER_LABELS = {
 };
 
 export async function answerQuestion(question, noteText, apiKey, lang = 'zhCN') {
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const finalKey = resolveKey(apiKey);
   const L = ANSWER_LABELS[lang] || ANSWER_LABELS.zhCN;
 
   if (!finalKey) {
@@ -155,14 +160,14 @@ export async function answerQuestion(question, noteText, apiKey, lang = 'zhCN') 
   }
 
   const signal = AbortSignal.timeout(10000);
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(REVIEW_BASE().replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${finalKey}`,
     },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: REVIEW_MODEL_NAME(),
       messages: [
         { role: 'system', content: ANSWER_PROMPTS[lang] || ANSWER_PROMPTS.zhCN },
         { role: 'user', content: `${L.q}：${question}\n\n${L.n}：${noteText}` },
@@ -183,17 +188,17 @@ export async function answerQuestion(question, noteText, apiKey, lang = 'zhCN') 
 }
 // 先把笔记压成要点，再拿要点去拆卡：卡片会更聚焦，也不容易漏主题
 export async function extractOutline(rawText, apiKey, { lang = 'zhCN' } = {}) {
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const finalKey = resolveKey(apiKey);
   if (!finalKey) {
     const lines = String(rawText).split(/[。\n！？.!?]/).map((x) => x.trim()).filter(Boolean).slice(0, 3);
     return lines.map((x) => '- ' + x.slice(0, 20)).join('\n');
   }
 
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(REVIEW_BASE().replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${finalKey}` },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: REVIEW_MODEL_NAME(),
       messages: [
         { role: 'system', content: OUTLINE_PROMPTS[lang] || OUTLINE_PROMPTS.zhCN },
         { role: 'user', content: rawText },
@@ -255,7 +260,7 @@ function overlapRatio(userAnswer, standard) {
 }
 
 export async function judgeAnswer(question, standard, userAnswer, apiKey, lang = 'zhCN', strictness = 'normal') {
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const finalKey = resolveKey(apiKey);
   const answer = String(userAnswer || '').trim();
 
   if (!finalKey) {
@@ -272,11 +277,11 @@ export async function judgeAnswer(question, standard, userAnswer, apiKey, lang =
   }
 
   const L = JUDGE_LABELS[lang] || JUDGE_LABELS.zhCN;
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(REVIEW_BASE().replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${finalKey}` },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: REVIEW_MODEL_NAME(),
       messages: [
         { role: 'system', content: JUDGE_PROMPTS[lang] || JUDGE_PROMPTS.zhCN },
         { role: 'user', content: `${L.q}：${question}
@@ -322,7 +327,7 @@ Rules:
 };
 
 export async function refineText(rawText, apiKey, { lang = 'zhCN' } = {}) {
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const finalKey = resolveKey(apiKey);
   const src = String(rawText || '').trim();
 
   if (!finalKey) {
@@ -337,11 +342,11 @@ export async function refineText(rawText, apiKey, { lang = 'zhCN' } = {}) {
     return (out || src.slice(0, target)) + (out.length < src.length ? '' : '');
   }
 
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(REVIEW_BASE().replace(/\/$/, '') + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${finalKey}` },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model: REVIEW_MODEL_NAME(),
       messages: [
         { role: 'system', content: REFINE_PROMPTS[lang] || REFINE_PROMPTS.zhCN },
         { role: 'user', content: src },
