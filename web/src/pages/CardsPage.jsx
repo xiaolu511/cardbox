@@ -33,7 +33,7 @@ function parseTags(raw) {
 
 const emptyOverview = { cards: [], todos: [], important: [], notes: [] };
 
-export default function CardsPage({ active = true }) {
+export default function CardsPage({ active = true, sourceNote, onClearSource }) {
   useI18n();
   const [cats, setCats] = useState([]);
   const [catErr, setCatErr] = useState('');
@@ -48,7 +48,7 @@ export default function CardsPage({ active = true }) {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState(() => new Set());
+  const [expanded, setExpanded] = useState(() => new Set(sourceNote ? [sourceNote.id] : []));
   const [editing, setEditing] = useState(null);
   const [batchMode, setBatchMode] = useState(false);
   const [sel, setSel] = useState(() => new Set());
@@ -118,10 +118,10 @@ export default function CardsPage({ active = true }) {
   }, [updateOverview]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || sourceNote) return;
     loadCats();
     loadOverview(activeCat.id);
-  }, [active, activeCat, loadOverview]);
+  }, [active, activeCat, loadOverview, sourceNote]);
 
   useEffect(() => {
     // 切到别的页面时把弹窗收掉，否则遮罩会盖在设置/笔记页上
@@ -201,7 +201,8 @@ export default function CardsPage({ active = true }) {
     setErr('');
     try {
       const p = reset ? 1 : page + 1;
-      const r = await api(`/api/cards?q=${encodeURIComponent(query)}&page=${p}`);
+      const url = sourceNote ? `/api/notes/${sourceNote.id}/cards?page=${p}` : `/api/cards?q=${encodeURIComponent(query)}&page=${p}`;
+      const r = await api(url);
       const list = Array.isArray(r) ? r : (r.data || []);
       setCards(reset ? list : [...cards, ...list]);
       setHasMore(Boolean(r.hasMore));
@@ -390,7 +391,7 @@ export default function CardsPage({ active = true }) {
   // ================= 分类详情 =================
   return (
     <div className="collection-layout flex flex-col md:flex-row gap-4 md:gap-6 items-start">
-      {!focus && rail}
+      {!focus && !sourceNote && rail}
       <div className="min-w-0 w-full flex-1">
         <div hidden={view !== 'review'} className={panel}>
           <div className={view === 'review' ? 'collection-view-enter' : undefined}>
@@ -401,12 +402,13 @@ export default function CardsPage({ active = true }) {
           <div className={view === 'cards' ? 'collection-view-enter' : undefined}>
             <div key={activeCat.id} className={`space-y-4 ${catCls}`}>
       <div className="flex items-center gap-3">
-        <h2 className="collection-title font-bold text-main">{activeCat.id === 'all' ? t('全部') : activeCat.name}</h2>
+        <h2 className="collection-title font-bold text-main">{sourceNote ? t('这条笔记的卡片') : activeCat.id === 'all' ? t('全部') : activeCat.name}</h2>
+        {sourceNote && <button type="button" onClick={onClearSource} className="ml-auto rounded-lg px-3 py-2 text-sm text-muted hover-item">{t('查看全部卡片')}</button>}
       </div>
 
       <div className="space-y-6 min-h-[520px]">
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {!sourceNote && <><div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { key: 'cards', label: t('知识点'), n: overview.cards.length },
           { key: 'todos', label: t('待办事项'), n: overview.todos.length },
@@ -443,9 +445,10 @@ export default function CardsPage({ active = true }) {
         ))}
       </div>
 
+      </>}
       <div key={tab} className={tabCls}>
       {tab === 'cards' && (<>
-        {isAll && (
+        {isAll && !sourceNote && (
           <form onSubmit={(e) => { e.preventDefault(); load(q, true); }} className="flex gap-2">
             <input
               value={q} onChange={(e) => setQ(e.target.value)}
@@ -532,10 +535,10 @@ export default function CardsPage({ active = true }) {
           })}
         </div>
 
-        {groups.length === 0 && !err && (
+        {groups.length === 0 && !loading && !err && (
           <div className="h-[calc(100vh-320px)] flex flex-col items-center justify-center text-muted fade-in">
             <svg className="w-16 h-16 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-            <p className="text-lg font-medium">{q && isAll ? t('没有搜到相关卡片') : t('这个分类下还没有卡片')}</p>
+            <p className="text-lg font-medium">{sourceNote ? t('这条笔记还没有卡片') : q && isAll ? t('没有搜到相关卡片') : t('这个分类下还没有卡片')}</p>
           </div>
         )}
 
@@ -802,7 +805,7 @@ function EditCardModal({ card, onClose, onSaved, onUpdated, closing }) {
               className="mt-1 w-full border border-app bg-transparent text-main p-2.5 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </label>
-          {(err || overview.error) && <p className="text-red-500 text-sm">{err || overview.error}</p>}
+          {err && <p className="text-red-500 text-sm">{err}</p>}
         </div>
 
         <div className="flex items-center gap-2 p-4 border-t border-app">

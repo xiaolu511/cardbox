@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getToken, setToken, setUnauthorizedHandler } from './api';
 import { applyTheme, readTheme, ensureCustomFont } from './theme';
 import { t, useI18n } from './i18n';
@@ -16,6 +16,8 @@ export default function App() {
   useI18n(); // 订阅语言变化，切换后整棵树重渲染
   const [token, _setToken] = useState(getToken());
   const [tab, setTab] = useState('notes');
+  const scrollArea = useRef(null);
+  const [sourceNote, setSourceNote] = useState(null);
   const pageDir = useSwitchClass(tab, ['notes', 'cards', 'settings'], 'x').replace('switch-', 'dir-');
   const [updateReady, setUpdateReady] = useState(null); // { latestVersion } | null
   const [dragging, setDragging] = useState(false);
@@ -43,6 +45,7 @@ export default function App() {
     // token 失效（换过 JWT 密钥、或 7 天到期）时自动回登录页，不再卡在一行红字上
     setUnauthorizedHandler(() => {
       setToken(null);
+      setSourceNote(null);
       _setToken(null);
     });
   }, []);
@@ -125,7 +128,7 @@ export default function App() {
             {navItems.map((item) => (
               <button
                 key={item.id}
-                onClick={() => setTab(item.id)}
+                onClick={() => { setSourceNote(null); setTab(item.id); }}
                 className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm transition-colors duration-150 ${
                   tab === item.id
                     ? 'tab-active font-semibold'
@@ -145,7 +148,7 @@ export default function App() {
         )}
         <div className="flex items-center gap-1 no-drag ml-auto">
           {token && (
-            <button onClick={() => { setToken(null); _setToken(null); }} className="mr-1 px-3 py-1.5 text-xs rounded-lg text-muted hover-item hover:text-main transition-colors">{t('退出登录')}</button>
+            <button onClick={() => { setToken(null); setSourceNote(null); _setToken(null); }} className="mr-1 px-3 py-1.5 text-xs rounded-lg text-muted hover-item hover:text-main transition-colors">{t('退出登录')}</button>
           )}
           <button onClick={() => window.electronAPI?.minimize()} className="p-2 hover-item rounded-md text-muted hover:text-main transition-colors"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="2" y="5.5" width="8" height="1" fill="currentColor" /></svg></button>
           <button onClick={() => window.electronAPI?.maximize()} className="p-2 hover-item rounded-md text-muted hover:text-main transition-colors"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg></button>
@@ -157,7 +160,7 @@ export default function App() {
 
 
         <main className={`flex-1 flex flex-col relative overflow-hidden bg-app transition-colors duration-300 ${pageDir}`}>
-          <div className="flex-1 overflow-y-auto px-6 py-6 z-10 [scrollbar-gutter:stable]">
+          <div ref={scrollArea} className="flex-1 overflow-y-auto px-6 py-6 z-10 [scrollbar-gutter:stable]">
              {!token ? (
                <div className="h-full flex justify-center items-center pb-20">
                  <LoginPage onLogin={(t) => { setToken(t); _setToken(t); }} />
@@ -167,10 +170,14 @@ export default function App() {
                // 让它们在被切回来时自己刷新一次，否则在笔记页拆完卡、切到卡片页看不到新卡
                <>
                  <div className={tab === 'notes' ? 'block animate-page max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto' : 'hidden'}>
-                   <NotesPage active={tab === 'notes'} />
+                   <NotesPage active={tab === 'notes'} onOpenCards={(note) => {
+                     scrollArea.current?.scrollTo(0, 0);
+                     setSourceNote(note);
+                     setTab('cards');
+                   }} />
                  </div>
                  <div className={tab === 'cards' ? 'block animate-page max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto' : 'hidden'}>
-                   <CardsPage active={tab === 'cards'} />
+                   <CardsPage key={sourceNote?.id ?? 'library'} active={tab === 'cards'} sourceNote={sourceNote} onClearSource={() => setSourceNote(null)} />
                  </div>
                  <div className={tab === 'settings' ? 'block animate-page max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto' : 'hidden'}>
                    <SettingsPage active={tab === 'settings'} />

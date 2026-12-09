@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalPresence, useHeld } from '../modalAnim';
 import { api, upload } from '../api';
@@ -14,22 +14,21 @@ const fmtTime = (s) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-const isLongNote = (v) => String(v || '').length > 200 || String(v || '').split('\n').length > 6;
+function notePreview(text) {
+  const raw = String(text || '').trim();
+  const first = raw.split('\n', 1)[0].trim();
+  const title = first.length > 44 ? first.slice(0, 44) + '…' : first;
+  const body = first.length > 44 ? raw.slice(44).trim() : raw.slice(first.length).trim();
+  const lead = body.split('\n').slice(0, 2).join('\n').slice(0, 140);
+  const shortened = body.length > lead.length || first.length > 44;
+  return { title, excerpt: lead + (body.length > lead.length ? '…' : ''), shortened };
+}
 
-const previewOf = (v) => {
-  const raw = String(v || '').trim();
-  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-  const head = lines.slice(0, 4).join('\n');
-  const cut = lines.length > 4 || head.length < raw.length;
-  const text = cut ? head + '…' : head;
-  // 单行长文：按字符数兜底，否则整段都会显示出来
-  return text.length > 240 ? text.slice(0, 240) + '…' : text;
-};
-
-export default function NotesPage({ active = true }) {
+export default function NotesPage({ active = true, onOpenCards }) {
   // 从窗口任意位置拖进来的文件，解析完走这里
   useEffect(() => {
     const off = onDropFile(({ name, text }) => {
+      setWriting(true);
       setText(text || '');
       setDropMsg(t('已导入 {name}，共 {n} 字', { name, n: String(text || '').length }));
       setTimeout(() => setDropMsg(''), 4000);
@@ -39,6 +38,11 @@ export default function NotesPage({ active = true }) {
   useI18n();
   const [text, setText] = useState('');
   const [notes, setNotes] = useState([]);
+  const [writing, setWriting] = useState(false);
+  const [query, setQuery] = useState('');
+  const [pending, setPending] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision(value => value + 1);
   const [err, setErr] = useState('');
   const [analysisErr, setAnalysisErr] = useState('');
   const [busyId, setBusyId] = useState(null);
@@ -91,40 +95,42 @@ export default function NotesPage({ active = true }) {
       .catch(() => { setCategories([]); setCatChoice('new'); });
   }, [splitTarget]);
 
-  // 🌟 分页状态
-  const [page, setPage] = useState(1);
+  const nextPage = useRef(1);
+  const requestId = useRef(0);
+  const busyRef = useRef(false);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  // 用 ref 挡并发：state 在同一次渲染里是旧值，两次连点会双发请求
-  const busyRef = useRef(false);
 
-  async function load(reset = false) {
-    if (busyRef.current) return;
+  const loadPage = useCallback(async (page) => {
+    if (page > 1 && busyRef.current) return;
+    const current = ++requestId.current;
     busyRef.current = true;
     setLoading(true);
     setErr('');
     try {
-      const currentPage = reset ? 1 : page;
-      const res = await api(`/api/notes?page=${currentPage}&limit=15`);
-
-      if (reset) {
-        setNotes(res.data);
-        setPage(2);
-      } else {
-        setNotes(prev => [...prev, ...res.data]);
-        setPage(prev => prev + 1);
-      }
+      const params = new URLSearchParams({ page, limit: 15, q: query, pending: pending ? '1' : '0' });
+      const res = await api('/api/notes?' + params);
+      if (current !== requestId.current) return;
+      setNotes(prev => page === 1 ? res.data : [...prev, ...res.data]);
+      nextPage.current = page + 1;
       setHasMore(res.hasMore);
     } catch (e) {
-      setErr(e.message);
+      if (current === requestId.current) setErr(e.message);
     } finally {
-      busyRef.current = false;
-      setLoading(false);
+      if (current === requestId.current) {
+        busyRef.current = false;
+        setLoading(false);
+      }
     }
-  }
+  }, [query, pending]);
 
-  // 页面常驻（hidden 切换），所以切回来时要自己重拉一次
-  useEffect(() => { if (active) load(true); }, [active]);
+  useEffect(() => {
+    if (!active) return;
+    setSel(new Set());
+    setHasMore(false);
+    loadPage(1);
+    return () => { requestId.current++; };
+  }, [active, loadPage, revision]);
 
   // 退出批量模式就清空选择
   useEffect(() => { if (!batchMode) setSel(new Set()); }, [batchMode]);
@@ -146,7 +152,9 @@ export default function NotesPage({ active = true }) {
       }
       await api('/api/notes', { method: 'POST', body: { raw_text: raw } });
       setText('');
-      await load(true); // 保存后重置分页
+      setWriting(false);
+      setQuery('');
+      refresh();
     } catch (e) { setErr(e.message); }
   }
 
@@ -158,6 +166,7 @@ export default function NotesPage({ active = true }) {
     setErr('');
     try {
       const r = await upload('/api/extract', file);
+      setWriting(true);
       setText(r.text);
       setImportMsg(t('已导入 {name}，共 {n} 字', { name: r.filename, n: r.chars }));
       setTimeout(() => setImportMsg(''), 4000);
@@ -236,7 +245,7 @@ export default function NotesPage({ active = true }) {
         setProgress((p) => ({ ...p, step: 4 }));
       }
       setProgress((p) => ({ ...p, done: true, result: { cards, todos, importants } }));
-      await load(true);
+      refresh();
     } finally {
       setSplitTarget(null);
     }
@@ -247,7 +256,7 @@ export default function NotesPage({ active = true }) {
     setErr('');
     try {
       await api(`/api/notes/${id}`, { method: 'DELETE' });
-      await load(true);
+      refresh();
     } catch (e) { setErr(e.message); }
   }
 
@@ -261,7 +270,7 @@ export default function NotesPage({ active = true }) {
         try { await api(`/api/notes/${id}`, { method: 'DELETE' }); } catch (e) { setErr(e.message); }
       }
       setBatchMode(false);
-      await load(true);
+      refresh();
     } finally { setBatchBusy(false); }
   }
 
@@ -280,7 +289,24 @@ export default function NotesPage({ active = true }) {
   }
 
   return (
-    <div className="space-y-4 bg-card p-6 rounded-2xl shadow-sm border border-app transition-colors duration-300">
+    <div className="notes-library space-y-4 bg-card p-6 rounded-2xl shadow-sm border border-app">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="collection-title text-2xl font-bold text-main">{t('我的笔记')}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="file" ref={fileRef} onChange={onPickFile} className="hidden"
+          accept=".txt,.md,.markdown,.docx,.pdf"
+        />
+        <button
+          onClick={() => fileRef.current.click()}
+          className="px-4 py-2 rounded-lg border border-app text-main hover:border-primary-500/60 transition-colors"
+        >{t('导入文件')}</button>
+        <button type="button" aria-expanded={writing} onClick={() => setWriting(!writing)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">
+          {writing ? t('收起编辑区') : t('写笔记')}
+        </button>
+        </div>
+      </header>
+      <section hidden={!writing} className="space-y-3 rounded-xl border border-app bg-app p-4">
       <textarea
         value={text} onChange={(e) => setText(e.target.value)}
         placeholder={t('粘贴一段笔记，比如：TCP 三次握手是为了确认双方收发能力都正常……')}
@@ -297,14 +323,12 @@ export default function NotesPage({ active = true }) {
           />
           {t('保存前先精简')}
         </label>
-        <input
-          type="file" ref={fileRef} onChange={onPickFile} className="hidden"
-          accept=".txt,.md,.markdown,.docx,.pdf"
-        />
-        <button
-          onClick={() => fileRef.current.click()}
-          className="px-4 py-2 rounded-lg border border-app text-main hover:border-primary-500/60 transition-colors"
-        >{t('导入文件')}</button>
+
+      </div>
+      </section>
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('搜索笔记')} aria-label={t('搜索笔记')} className="min-w-0 flex-1 rounded-lg border border-app bg-card px-3 py-2 text-sm text-main" />
+        <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={pending} onChange={e => setPending(e.target.checked)} />{t('只看待拆卡')}</label>
         {!batchMode ? (
           <button
             onClick={() => setBatchMode(true)}
@@ -338,12 +362,15 @@ export default function NotesPage({ active = true }) {
         {err && <span className="text-red-500 text-sm">{err}</span>}
         {dropMsg && <span className="text-green-600 text-sm fade-in">{dropMsg}</span>}
       </div>
-      <ul className="space-y-3">
-        {notes.map((n) => (
+      {!loading && !notes.length && !err && <p className="py-10 text-center text-muted">{query || pending ? t('没有符合条件的笔记') : t('写下第一条笔记')}</p>}
+      <ul className="divide-y divide-[var(--custom-border)]">
+        {notes.map((n) => {
+          const { title, excerpt, shortened } = notePreview(n.raw_text);
+          return (
           <li
             key={n.id}
             onClick={batchMode ? () => toggleSel(n.id) : undefined}
-            className={`border rounded-xl p-4 bg-card transition-colors duration-300 ${batchMode ? 'cursor-pointer' : ''} ${sel.has(n.id) ? 'border-primary-500 bg-primary-600/5' : 'border-app'}`}
+            className={`py-4 px-1 ${batchMode ? 'cursor-pointer' : ''} ${sel.has(n.id) ? 'bg-primary-600/5' : ''}`}
           >
             <div className="flex gap-3">
               {batchMode && (
@@ -356,34 +383,37 @@ export default function NotesPage({ active = true }) {
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="whitespace-pre-wrap text-sm text-main">
-                  {expanded.has(n.id) ? n.raw_text : previewOf(n.raw_text)}
+                <small className="text-xs text-muted">{fmtTime(n.created_at)}{n.category_name ? ` · ${n.category_name}` : ''}</small>
+                <h3 className="mt-1 font-semibold text-lg text-main break-words">{title}</h3>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted leading-relaxed">
+                  {expanded.has(n.id) ? n.raw_text : excerpt}
                 </p>
-                {isLongNote(n.raw_text) && (
+                {shortened && (
                   <button
                     onClick={(e) => { e.stopPropagation(); toggleExpand(n.id); }}
                     className="mt-1 text-xs text-primary-600 hover:underline"
                   >
-                    {expanded.has(n.id) ? t('收起') : t('展开全部')}
+                    {expanded.has(n.id) ? t('收起') : t('展开原文')}
                   </button>
                 )}
-                <div className="mt-3 flex items-center gap-4 text-xs border-t border-app pt-3">
-                  <span className="text-muted">{fmtTime(n.created_at)}</span>
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                  {n.card_count > 0 && <button type="button" onClick={e => { e.stopPropagation(); onOpenCards({ id: n.id }); }} className="rounded-md bg-app px-2.5 py-1 text-main hover-item hover:underline">{t('已生成 {n} 张卡片', { n: n.card_count })} ↗</button>}
                   <div className="ml-auto flex gap-4">
                     <button onClick={(e) => { e.stopPropagation(); del(n.id); }} className="text-muted hover:text-red-500 transition-colors">{t('删除')}</button>
                     <button
                       onClick={(e) => { e.stopPropagation(); if (hasKey === false) { setErr(t('还没有配置 API Key，先去「设置」填上再拆卡。')); return; } setAnalysisForm({ instruction: '', thinking: 'standard' }); setSplitTarget({ ids: [n.id] }); }}
                       disabled={busyId === n.id || busyId === 'batch'}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-white text-sm font-medium shadow-sm transition-all ${hasKey === false ? 'bg-primary-600/40 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 active:scale-[0.98]'} disabled:opacity-50`}
+                      className={n.card_count > 0 ? 'text-muted hover:text-main' : `inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-white text-sm font-medium shadow-sm transition-all ${hasKey === false ? 'bg-primary-600/40 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 active:scale-[0.98]'} disabled:opacity-50`}
                     >
-                      {busyId === n.id ? t('AI 拆卡中...') : t('✨ 拆成卡片')}
+                      {busyId === n.id ? t('AI 拆卡中...') : n.card_count > 0 ? t('再次拆卡') : t('✨ 拆成卡片')}
                     </button>
                   </div>
                 </div>
               </div>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
 
       {splitModal.mounted && createPortal(
@@ -535,7 +565,7 @@ export default function NotesPage({ active = true }) {
       {hasMore && (
         <div className="text-center pt-4">
           <button
-            onClick={() => load(false)}
+            onClick={() => loadPage(nextPage.current)}
             disabled={loading}
             className="px-6 py-2 bg-app border border-app text-muted rounded-lg text-sm hover-item transition-colors disabled:opacity-50"
           >

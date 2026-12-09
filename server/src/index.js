@@ -93,9 +93,13 @@ app.get('/api/notes', { preHandler: auth }, async (req) => {
   if (Number.isFinite(onlyCat)) { where.push('category_id = ?'); params.push(onlyCat); }
   const excludeCat = parseInt(req.query.excludeCategoryId);
   if (Number.isFinite(excludeCat)) { where.push('(category_id IS NULL OR category_id <> ?)'); params.push(excludeCat); }
+  if (req.query.pending === '1') where.push('NOT EXISTS (SELECT 1 FROM cards WHERE cards.note_id = notes.id)');
   const cond = where.join(' AND ');
 
-  const notes = db.prepare(`SELECT * FROM notes WHERE ${cond} ORDER BY id DESC LIMIT ? OFFSET ?`)
+  const notes = db.prepare(`SELECT notes.*,
+    (SELECT name FROM categories WHERE id = notes.category_id AND user_id = notes.user_id) AS category_name,
+    (SELECT count(*) FROM cards WHERE note_id = notes.id) AS card_count
+    FROM notes WHERE ${cond} ORDER BY id DESC LIMIT ? OFFSET ?`)
     .all(...params, limit, offset);
 
   const { total } = db.prepare(`SELECT count(*) as total FROM notes WHERE ${cond}`).get(...params);
@@ -158,6 +162,16 @@ app.post('/api/notes/:id/cards', { preHandler: auth }, async (req, reply) => {
 
 // ========== 卡片管理 & 搜索 ==========
 // 🌟 新增分页参数
+app.get('/api/notes/:id/cards', { preHandler: auth }, async (req, reply) => {
+  const note = db.prepare('SELECT id, raw_text FROM notes WHERE id = ? AND user_id = ?').get(req.params.id, req.user.uid);
+  if (!note) return reply.code(404).send({ error: '笔记不存在' });
+  const page = Math.max(1, parseInt(req.query.page) || 1);
+  const limit = 20;
+  const rows = db.prepare('SELECT * FROM cards WHERE note_id = ? ORDER BY id DESC LIMIT ? OFFSET ?')
+    .all(note.id, limit + 1, (page - 1) * limit);
+  return { data: rows.slice(0, limit).map(card => ({ ...card, note_text: note.raw_text })), hasMore: rows.length > limit };
+});
+
 app.get('/api/cards', { preHandler: auth }, async (req) => {
   const q = String(req.query.q ?? '').trim();
   const page = Math.max(1, parseInt(req.query.page) || 1);
