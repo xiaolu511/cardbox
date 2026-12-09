@@ -10,7 +10,7 @@
 
 Cardbox 已进入长期维护阶段。后续更新将根据实际使用反馈按需安排。如果遇到故障、兼容性问题，或有具体的改进建议，欢迎通过 [GitHub Issues](https://github.com/xiaolu511/cardbox/issues) 反馈。
 
-已发布的 Windows 安装包见 [v2.3.1 下载页](https://github.com/xiaolu511/cardbox/releases/tag/v2.3.1)。本地开发版另有笔记搜索、待拆卡筛选，以及按多张卡片或多篇来源笔记选择复习范围的功能。这些改动晚于 v2.3.1。
+v2.3.2 支持搜索笔记、筛选待拆卡笔记，以及按多张卡片或多篇来源笔记选择复习范围。[下载 Windows 安装包](https://github.com/xiaolu511/cardbox/releases/tag/v2.3.2)
 
 ## 运行结构
 

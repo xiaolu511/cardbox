@@ -10,7 +10,7 @@ Notes, cards and review history are stored locally. AI features send the relevan
 
 Cardbox is now in long-term maintenance. Future updates will be guided by issues that arise in everyday use. To report a bug or compatibility issue, or to suggest a specific improvement, please use [GitHub Issues](https://github.com/xiaolu511/cardbox/issues).
 
-The published Windows installer is available in [Release v2.3.1](https://github.com/xiaolu511/cardbox/releases/tag/v2.3.1). The local development version also includes note search, filtering for notes awaiting card generation, and multi-select review by card or source note. These changes came after v2.3.1.
+Version 2.3.2 adds note search, a filter for notes awaiting card generation, and review sessions built from multiple cards or source notes. [Download the Windows installer](https://github.com/xiaolu511/cardbox/releases/tag/v2.3.2)
 
 ## How it runs
 
