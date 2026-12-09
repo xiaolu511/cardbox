@@ -1,3 +1,4 @@
+import { modelConfig } from './modelConfig.js';
 import { z } from 'zod';
 
 const CardSchema = z.object({
@@ -98,7 +99,7 @@ const MOCK = {
 
 export async function analyzeNote(rawText, apiKey, { lang = 'zhCN', instruction = '', thinking = 'standard' } = {}) {
   const text = String(rawText || '').slice(0, 20000);
-  const finalKey = apiKey || process.env.DEEPSEEK_API_KEY;
+  const { base: serviceBase, model, key: finalKey } = modelConfig(apiKey);
   const think = THINKING[thinking] || THINKING.standard;
 
   if (!finalKey) {
@@ -117,11 +118,11 @@ export async function analyzeNote(rawText, apiKey, { lang = 'zhCN', instruction 
   const extra = instruction ? `\n\n用户额外要求（优先满足）：${instruction}` : '';
   const budget = thinking === 'deep' ? 3000 : thinking === 'fast' ? 1200 : 2000;
 
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
+  const res = await fetch(serviceBase + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${finalKey}` },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model,
       messages: [
         { role: 'system', content: (ANALYZE_PROMPTS[lang] || ANALYZE_PROMPTS.zhCN) + (think[lang] || '') },
         { role: 'user', content: text + extra },

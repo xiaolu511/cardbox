@@ -5,6 +5,10 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
+  {
+    files: ['src/update.js'],
+    languageOptions: { globals: { __APP_VERSION__: 'readonly' } },
+  },
   globalIgnores(['dist']),
   {
     files: ['**/*.{js,jsx}'],

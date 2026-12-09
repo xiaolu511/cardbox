@@ -25,16 +25,6 @@ function notePreview(text) {
 }
 
 export default function NotesPage({ active = true, onOpenCards }) {
-  // 从窗口任意位置拖进来的文件，解析完走这里
-  useEffect(() => {
-    const off = onDropFile(({ name, text }) => {
-      setWriting(true);
-      setText(text || '');
-      setDropMsg(t('已导入 {name}，共 {n} 字', { name, n: String(text || '').length }));
-      setTimeout(() => setDropMsg(''), 4000);
-    });
-    return off;
-  }, []);
   useI18n();
   const [text, setText] = useState('');
   const [notes, setNotes] = useState([]);
@@ -76,6 +66,16 @@ export default function NotesPage({ active = true, onOpenCards }) {
   const [sel, setSel] = useState(() => new Set());
   const [expanded, setExpanded] = useState(() => new Set());
   const [dropMsg, setDropMsg] = useState('');
+  // 从窗口任意位置拖进来的文件，解析完走这里
+  useEffect(() => {
+    const off = onDropFile(({ name, text }) => {
+      setWriting(true);
+      setText(text || '');
+      setDropMsg(t('已导入 {name}，共 {n} 字', { name, n: String(text || '').length }));
+      setTimeout(() => setDropMsg(''), 4000);
+    });
+    return off;
+  }, []);
   const toggleExpand = (id) => setExpanded((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
