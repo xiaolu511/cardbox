@@ -32,7 +32,8 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
   useI18n();
   const [view, setView] = useState('home');
   const [notes, setNotes] = useState([]);
-  const [selectedNote, setSelectedNote] = useState('all');
+  const [pickedIds, setPickedIds] = useState([]);   // 复习范围多选；空数组 = 全部
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
@@ -101,8 +102,8 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
     try {
       const qs = new URLSearchParams();
       if (scoped) qs.set('category_id', categoryId);
-      if (selectedNote !== 'all') {
-        if (scoped) qs.set('card_id', selectedNote); else qs.set('note_id', selectedNote);
+      if (pickedIds.length) {
+        if (scoped) qs.set('card_ids', pickedIds.join(',')); else qs.set('note_ids', pickedIds.join(','));
       }
       const data = await api('/api/review' + (qs.toString() ? '?' + qs : ''));
       if (data.length === 0) {
@@ -348,21 +349,52 @@ export default function ReviewPage({ active, categoryId = 'all' }) {
             
             <div className="space-y-4">
               <div className="space-y-2">
-                <label className="text-xs font-medium text-main">{t('选择复习范围')}</label>
-                <select 
-                  value={selectedNote}
-                  onChange={e => setSelectedNote(e.target.value)}
-                  className="w-full border border-app bg-app text-main p-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer text-sm"
-                >
-                  <option value="all" className="bg-app text-main">{scoped ? t('本分类里的全部卡片') : t('全部笔记的卡片')}</option>
-                  {notes.map(n => (
-                    <option key={n.id} value={n.id} className="bg-app text-main">
-                      {scoped
-                        ? String(n.question || '').slice(0, 26).replace(/\n/g, ' ') + (String(n.question || '').length > 26 ? '…' : '')
-                        : n.raw_text.slice(0, 15).replace(/\n/g, ' ') + '... (' + new Date(n.created_at).toLocaleDateString() + ')'}
-                    </option>
-                  ))}
-                </select>
+<div className="flex items-center justify-between">
+  <label className="text-xs font-medium text-main">{t('选择复习范围')}</label>
+  {pickedIds.length > 0 && (
+    <button type="button" onClick={() => setPickedIds([])} className="text-xs text-primary-600 hover:underline">{t('取消全选')}</button>
+  )}
+</div>
+<div className="relative">
+  <button
+    type="button"
+    onClick={() => setScopeOpen((v) => !v)}
+    aria-expanded={scopeOpen}
+    className="w-full border border-app bg-app text-main p-2.5 rounded-lg text-sm text-left flex items-center justify-between gap-2"
+  >
+    <span className="truncate">{pickedIds.length ? t('已选 {n} 张').replace('{n}', pickedIds.length) : (scoped ? t('本分类里的全部卡片') : t('全部笔记的卡片'))}</span>
+    <span className="text-muted shrink-0">{scopeOpen ? '▲' : '▼'}</span>
+  </button>
+  {scopeOpen && (
+    <>
+      <div className="fixed inset-0 z-10" onClick={() => setScopeOpen(false)} />
+      <div className="absolute z-20 mt-1 w-full max-h-64 overflow-auto bg-card border border-app rounded-xl shadow-lg p-1.5">
+        {notes.map((n) => {
+          const id = String(n.id);
+          const on = pickedIds.includes(id);
+          const text = scoped
+            ? String(n.question || '').replace(/\n/g, ' ')
+            : String(n.raw_text || '').replace(/\n/g, ' ');
+          return (
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => setPickedIds(on ? pickedIds.filter((x) => x !== id) : [...pickedIds, id])}
+              className="w-full text-left px-2 py-1.5 rounded-lg text-sm flex items-start gap-2 hover:bg-app text-main"
+            >
+              <span className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center text-[10px] shrink-0 ${on ? 'bg-primary-600 border-primary-600 text-white' : 'border-app text-transparent'}`}>✓</span>
+              <span className="flex-1 min-w-0 truncate">{text.slice(0, 34)}{text.length > 34 ? '…' : ''}</span>
+            </button>
+          );
+        })}
+        <div className="flex items-center justify-between px-2 pt-2 pb-1 border-t border-app mt-1">
+          <button type="button" className="text-xs text-primary-600 hover:underline" onClick={() => setPickedIds(notes.map((n) => String(n.id)))}>{t('全选')}</button>
+          <span className="text-[11px] text-muted">{t('已选 {n} 张').replace('{n}', pickedIds.length)}</span>
+        </div>
+      </div>
+    </>
+  )}
+</div>
               </div>
               
               <button 

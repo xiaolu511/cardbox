@@ -626,6 +626,10 @@ app.get('/api/review', { preHandler: auth }, async (req) => {
   const noteId = req.query.note_id;
   const catId = req.query.category_id ? Number(req.query.category_id) : null;
   const cardId = req.query.card_id ? Number(req.query.card_id) : null;
+  // 多选范围：card_ids / note_ids 逗号分隔；为空表示全部
+  const parseIds = (v) => String(v || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const cardIds = parseIds(req.query.card_ids);
+  const noteIds = parseIds(req.query.note_ids);
   
   let query = `
     SELECT c.* FROM cards c JOIN notes n ON n.id = c.note_id
@@ -641,6 +645,15 @@ app.get('/api/review', { preHandler: auth }, async (req) => {
   if (cardId) {
     query += ` AND c.id = ?`;
     params.push(cardId);
+  }
+
+  if (cardIds.length) {
+    query += ` AND c.id IN (${cardIds.map(() => '?').join(',')})`;
+    params.push(...cardIds);
+  }
+  if (noteIds.length) {
+    query += ` AND c.note_id IN (${noteIds.map(() => '?').join(',')})`;
+    params.push(...noteIds);
   }
 
   // 🌟 如果传了 note_id，就只复习这篇笔记里的卡
