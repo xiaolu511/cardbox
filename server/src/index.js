@@ -98,7 +98,9 @@ app.get('/api/notes', { preHandler: auth }, async (req) => {
 
   const notes = db.prepare(`SELECT notes.*,
     (SELECT name FROM categories WHERE id = notes.category_id AND user_id = notes.user_id) AS category_name,
-    (SELECT count(*) FROM cards WHERE note_id = notes.id) AS card_count
+    (SELECT count(*) FROM cards WHERE note_id = notes.id) AS card_count,
+    (SELECT count(*) FROM todos WHERE note_id = notes.id) AS todo_count,
+    (SELECT count(*) FROM important_items WHERE note_id = notes.id) AS important_count
     FROM notes WHERE ${cond} ORDER BY id DESC LIMIT ? OFFSET ?`)
     .all(...params, limit, offset);
 

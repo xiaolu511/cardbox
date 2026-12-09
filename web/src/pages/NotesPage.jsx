@@ -39,6 +39,11 @@ export default function NotesPage({ active = true, onOpenCards }) {
   const [text, setText] = useState('');
   const [notes, setNotes] = useState([]);
   const [writing, setWriting] = useState(false);
+  const editorRef = useRef(null);
+  const listRef = useRef(null);
+  const [loaded, setLoaded] = useState(false);
+  const [resultScope, setResultScope] = useState('');
+  useEffect(() => { if (writing) editorRef.current?.focus({ preventScroll: true }); }, [writing]);
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -111,6 +116,8 @@ export default function NotesPage({ active = true, onOpenCards }) {
       const params = new URLSearchParams({ page, limit: 15, q: query, pending: pending ? '1' : '0' });
       const res = await api('/api/notes?' + params);
       if (current !== requestId.current) return;
+      setLoaded(true);
+      setResultScope(JSON.stringify([query, pending]));
       setNotes(prev => page === 1 ? res.data : [...prev, ...res.data]);
       nextPage.current = page + 1;
       setHasMore(res.hasMore);
@@ -251,11 +258,22 @@ export default function NotesPage({ active = true, onOpenCards }) {
     }
   }
 
+  async function animateRemoval(ids) {
+    if (!listRef.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rows = [...listRef.current.children].filter(row => ids.has(Number(row.dataset.noteId)));
+    await Promise.all(rows.map(row => row.animate([
+      { opacity: 1, transform: 'translateX(0)' },
+      { opacity: 0, transform: 'translateX(6px)' },
+    ], { duration: 130, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {})));
+    setNotes(previous => previous.filter(note => !ids.has(note.id)));
+  }
+
   async function del(id) {
     if (!confirm(t('⚠️ 确定要删除这条笔记吗？'))) return;
     setErr('');
     try {
       await api(`/api/notes/${id}`, { method: 'DELETE' });
+      await animateRemoval(new Set([id]));
       refresh();
     } catch (e) { setErr(e.message); }
   }
@@ -266,14 +284,21 @@ export default function NotesPage({ active = true, onOpenCards }) {
     setBatchBusy(true);
     setErr('');
     try {
-      for (const id of [...sel]) {
-        try { await api(`/api/notes/${id}`, { method: 'DELETE' }); } catch (e) { setErr(e.message); }
+      const deleted = new Set();
+      for (const id of sel) {
+        try {
+          await api(`/api/notes/${id}`, { method: 'DELETE' });
+          deleted.add(id);
+        } catch (e) { setErr(e.message); }
       }
+      await animateRemoval(deleted);
       setBatchMode(false);
       refresh();
     } finally { setBatchBusy(false); }
   }
 
+  const emptyLibrary = loaded && !notes.length && !query && !pending;
+  const emptyResults = loaded && !loading && !notes.length && (query || pending);
   const allSelected = notes.length > 0 && sel.size === notes.length;
 
   function toggleAll() {
@@ -289,7 +314,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
   }
 
   return (
-    <div className="notes-library space-y-4 bg-card p-6 rounded-2xl shadow-sm border border-app">
+    <div data-empty={emptyLibrary || undefined} className="notes-library bg-card p-6 rounded-2xl shadow-sm border border-app">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="collection-title text-2xl font-bold text-main">{t('我的笔记')}</h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -306,8 +331,9 @@ export default function NotesPage({ active = true, onOpenCards }) {
         </button>
         </div>
       </header>
-      <section hidden={!writing} className="space-y-3 rounded-xl border border-app bg-app p-4">
-      <textarea
+      <div className="note-editor-fold" data-open={writing} inert={!writing} aria-hidden={!writing}>
+        <div><section className="note-editor space-y-3 rounded-xl border border-app bg-app p-4">
+      <textarea ref={editorRef}
         value={text} onChange={(e) => setText(e.target.value)}
         placeholder={t('粘贴一段笔记，比如：TCP 三次握手是为了确认双方收发能力都正常……')}
         className="w-full h-32 p-3 border border-app bg-transparent text-main rounded-lg font-app text-app leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary-500 placeholder-gray-400"
@@ -325,10 +351,12 @@ export default function NotesPage({ active = true, onOpenCards }) {
         </label>
 
       </div>
-      </section>
-      <div className="flex flex-wrap items-center gap-3">
+        </section></div>
+      </div>
+      <div className="note-tools flex flex-wrap items-center gap-3">
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('搜索笔记')} aria-label={t('搜索笔记')} className="min-w-0 flex-1 rounded-lg border border-app bg-card px-3 py-2 text-sm text-main" />
         <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={pending} onChange={e => setPending(e.target.checked)} />{t('只看待拆卡')}</label>
+        <div key={String(batchMode)} className="note-batch-tools flex flex-wrap items-center gap-3">
         {!batchMode ? (
           <button
             onClick={() => setBatchMode(true)}
@@ -358,17 +386,30 @@ export default function NotesPage({ active = true, onOpenCards }) {
             >{t('退出批量')}</button>
           </>
         )}
-        {importMsg && <span className="text-sm text-muted">{importMsg}</span>}
-        {err && <span className="text-red-500 text-sm">{err}</span>}
-        {dropMsg && <span className="text-green-600 text-sm fade-in">{dropMsg}</span>}
+        </div>
+        {importMsg && <span role="status" className="text-sm text-muted">{importMsg}</span>}
+        {err && <span role="status" className="text-red-500 text-sm">{err}</span>}
+        {dropMsg && <span role="status" className="text-green-600 text-sm fade-in">{dropMsg}</span>}
       </div>
-      {!loading && !notes.length && !err && <p className="py-10 text-center text-muted">{query || pending ? t('没有符合条件的笔记') : t('写下第一条笔记')}</p>}
-      <ul className="divide-y divide-[var(--custom-border)]">
+      {emptyLibrary && !writing && <section className="notes-blank">
+        <div className="notes-blank-content">
+          <div aria-hidden="true" className="notes-paper-stack"><span /></div>
+          <h3 className="collection-title text-xl font-semibold text-main">{t('写下第一条笔记')}</h3>
+          <p className="text-sm text-muted">{t('粘贴一段文字，或把文件拖到这里。')}</p>
+          <button type="button" className="rounded-lg bg-primary-600 px-5 py-2 text-white hover:bg-primary-700" onClick={() => setWriting(true)}>{t('写笔记')}</button>
+        </div>
+      </section>}
+      {emptyResults && <section className="note-results-empty text-center" aria-live="polite">
+        <p className="text-muted">{t('没有符合条件的笔记')}</p>
+        <button type="button" className="mt-2 rounded-lg border border-app px-3 py-1.5 text-sm text-main hover-item" onClick={() => { setPending(false); setQuery(''); }}>{t('清除筛选')}</button>
+      </section>}
+      {!loaded && loading && <p className="note-results-empty text-muted" role="status">{t('加载中...')}</p>}
+      <ul key={resultScope} ref={listRef} className="note-rows divide-y divide-[var(--custom-border)]">
         {notes.map((n) => {
           const { title, excerpt, shortened } = notePreview(n.raw_text);
           return (
           <li
-            key={n.id}
+            key={n.id} data-note-id={n.id}
             onClick={batchMode ? () => toggleSel(n.id) : undefined}
             className={`py-4 px-1 ${batchMode ? 'cursor-pointer' : ''} ${sel.has(n.id) ? 'bg-primary-600/5' : ''}`}
           >
@@ -383,14 +424,17 @@ export default function NotesPage({ active = true, onOpenCards }) {
                 />
               )}
               <div className="min-w-0 flex-1">
-                <small className="text-xs text-muted">{fmtTime(n.created_at)}{n.category_name ? ` · ${n.category_name}` : ''}</small>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <span>{fmtTime(n.created_at)}{n.category_name ? ` · ${n.category_name}` : ''}</span>
+                  {n.card_count === 0 && <span className="rounded bg-app px-1.5 py-0.5 text-[11px]">{t('待拆卡')}</span>}
+                </div>
                 <h3 className="mt-1 font-semibold text-lg text-main break-words">{title}</h3>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted leading-relaxed">
+                <p key={expanded.has(n.id) ? 'full' : 'excerpt'} className="note-body mt-1 whitespace-pre-wrap break-words text-sm text-muted leading-relaxed">
                   {expanded.has(n.id) ? n.raw_text : excerpt}
                 </p>
                 {shortened && (
                   <button
-                    onClick={(e) => { e.stopPropagation(); toggleExpand(n.id); }}
+                    aria-expanded={expanded.has(n.id)} onClick={(e) => { e.stopPropagation(); toggleExpand(n.id); }}
                     className="mt-1 text-xs text-primary-600 hover:underline"
                   >
                     {expanded.has(n.id) ? t('收起') : t('展开原文')}
@@ -398,6 +442,8 @@ export default function NotesPage({ active = true, onOpenCards }) {
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                   {n.card_count > 0 && <button type="button" onClick={e => { e.stopPropagation(); onOpenCards({ id: n.id }); }} className="rounded-md bg-app px-2.5 py-1 text-main hover-item hover:underline">{t('已生成 {n} 张卡片', { n: n.card_count })} ↗</button>}
+                  {n.todo_count > 0 && <span className="rounded-md bg-app px-2.5 py-1 text-muted">{t('{n} 条待办', { n: n.todo_count })}</span>}
+                  {n.important_count > 0 && <span className="rounded-md bg-app px-2.5 py-1 text-muted">{t('★ {n} 条重要', { n: n.important_count })}</span>}
                   <div className="ml-auto flex gap-4">
                     <button onClick={(e) => { e.stopPropagation(); del(n.id); }} className="text-muted hover:text-red-500 transition-colors">{t('删除')}</button>
                     <button
@@ -417,7 +463,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
       </ul>
 
       {splitModal.mounted && createPortal(
-        <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6 modal-overlay ${splitModal.closing ? 'closing' : ''}`}>
+        <div className={`note-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6 modal-overlay ${splitModal.closing ? 'closing' : ''}`}>
           <div className={`w-full max-w-md bg-card border border-app rounded-2xl shadow-2xl overflow-hidden modal-panel ${splitModal.closing ? 'closing' : ''}`}>
             <div className="px-5 py-4 border-b border-app">
               <h3 className="font-bold text-main">
@@ -499,7 +545,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
         </div>, document.body)}
 
       {progressModal.mounted && createPortal(
-        <div className={`fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-6 modal-overlay ${progressModal.closing ? 'closing' : ''}`}>
+        <div className={`note-dialog fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-6 modal-overlay ${progressModal.closing ? 'closing' : ''}`}>
           <div className={`w-full max-w-sm bg-card border border-app rounded-2xl shadow-2xl overflow-hidden modal-panel ${progressModal.closing ? 'closing' : ''}`}>
             <div className="px-5 py-4 border-b border-app">
               <h3 className="font-bold text-main">{progress.done ? t('分析完成') : t('正在分析…')}</h3>
@@ -518,7 +564,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
                 const done = progress.step >= st.i;
                 return (
                   <div key={st.i} className="flex items-center gap-3">
-                    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs border ${done ? 'bg-primary-600 border-primary-600 text-white' : active ? 'border-primary-500 text-primary-600' : 'border-app text-muted'}`}>
+                    <span key={done ? 'done' : active ? 'active' : 'pending'} className={`note-step w-6 h-6 rounded-full flex items-center justify-center text-xs border ${done ? 'bg-primary-600 border-primary-600 text-white' : active ? 'border-primary-500 text-primary-600' : 'border-app text-muted'}`}>
                       {done ? '✓' : st.i}
                     </span>
                     <span className={`text-sm ${done || active ? 'text-main' : 'text-muted'}`}>{st.label}</span>
@@ -539,7 +585,7 @@ export default function NotesPage({ active = true, onOpenCards }) {
                 <p className="text-sm text-red-500 pl-9">{progress.error}</p>
               )}
               {progress.done && (
-                <div className="text-sm text-main pl-9 space-y-1">
+                <div className="note-feedback text-sm text-main pl-9 space-y-1">
                   <p>{t('生成 {n} 张卡片', { n: (progress.result && progress.result.cards) || 0 })}</p>
                   {!!(progress.result && progress.result.todos) && (
                     <p>{t('记下 {n} 条待办', { n: progress.result.todos })}</p>
